@@ -1,0 +1,93 @@
+// A4 版式。前置资料与正文分别编号，图示为矢量 PDF。
+#let ink = rgb("15252e")
+#let accent = rgb("174c64")
+#let gray = rgb("4b606b")
+#let rule = rgb("abbec6")
+#let pale = rgb("eaf1f3")
+#let warn = rgb("913827")
+#let sf = ("Source Han Sans","PingFang SC","Arial")
+#let bodyface = ("STIX Two Text","Songti SC","Source Han Sans")
+#let sans(it,sz:11pt,b:false,color:ink) = text(font:sf,size:sz,weight:if b {"bold"}else{"regular"},fill:color,it)
+#let layout(body) = {
+ set page(paper:"a4",margin:(left:24mm,right:19mm,top:23mm,bottom:21mm),
+  header-ascent:30%,footer-descent:24%,
+  header:context {
+    let p=here().page()
+    if p>1 {
+      let cat=if p==2 {"目录"}else if p<=6 {"课程设计任务书"}else if p<=8 {"课程设计指导书"}else if p<=30 {"设计计算书"}else{"附录"}
+      set text(font:sf,size:9pt,fill:gray)
+      [长沙理工大学　结构设计原理课程设计 B #h(1fr) #cat]
+      v(2.25mm)
+      line(length:100%,stroke:.55pt+rule)
+    }
+  },
+  footer:context {
+    let p=here().page()
+    if p>1 {
+      set text(font:sf,size:8.8pt,fill:gray)
+      line(length:100%,stroke:.5pt+rule)
+      v(1.9mm)
+      [万崇文　202401150107 #h(1fr) 钢筋混凝土简支 T 梁主梁设计 #h(1fr)
+      #if p==2 {[目 录]}else if p<=8 {[#numbering("I",p - 2)]}else {[#if p < 18 {"0"+str(p - 8)}else{str(p - 8)}]}]
+    }
+  })
+ set text(font:bodyface,lang:"zh",region:"CN",size:11.5pt,fill:ink)
+ set par(leading:9.5pt,spacing:9pt,justify:true,linebreaks:"optimized")
+ set enum(indent:.1em,body-indent:.6em,spacing:6.6pt)
+ set list(indent:.1em,body-indent:.6em,spacing:6.6pt)
+ show math.equation: set text(font:("STIX Two Math","Source Han Sans"),size:11.65pt)
+ show math.equation.where(block:true): set block(above:7.5pt,below:7.5pt)
+ show heading.where(level:1): it => block(above:0pt,below:12pt)[#sans(it.body,sz:17.8pt,b:true)]
+ show heading.where(level:2): it => block(above:17pt,below:10pt)[#sans(it.body,sz:12pt,b:true,color:accent)]
+ show heading.where(level:3): it => block(above:15pt,below:8pt)[#sans(it.body,sz:10.8pt,b:true)]
+ body
+}
+#let head(title)=heading(level:1,outlined:true,bookmarked:true,title)
+#let sub(title)=heading(level:2,outlined:false,bookmarked:false,title)
+#let minor(title)=heading(level:3,outlined:false,bookmarked:false,title)
+#let cap(label)=block(width:100%,above:6pt,below:5.5pt)[#align(center,sans(label,sz:9.45pt,color:gray))]
+#let art(name,caption,w:100%)={
+  block(width:100%,breakable:false,above:9pt,below:8pt)[
+    #align(center,image("插图/"+name+".pdf",width:w,alt:caption))
+    #cap(caption)
+  ]
+}
+#let note(body,hot:false)=block(width:100%,inset:(left:9pt,right:4pt,y:3pt),
+    stroke:(left:1.45pt+if hot {warn}else{accent}),above:9pt,below:7.5pt,breakable:false)[
+  #set par(leading:5.3pt,justify:false)
+  #sans(body,sz:9.9pt,color:if hot {warn}else{accent})
+]
+#let mini(body)=block(above:6pt,below:6pt)[
+  #set text(size:9.6pt,fill:gray)
+  #set par(leading:5pt,justify:false)
+  #body
+]
+#let tab(cols,rows,sz:9.5pt,pad:5.7pt,al:auto,accent-row:-1,tabhead:true)=block(width:100%,above:7.8pt,below:7.8pt)[
+  #set text(font:sf,size:sz,fill:ink)
+  #set par(leading:3.6pt,justify:false)
+  #table(columns:cols,
+    stroke:(x,y)=>(top:if y==0 {.7pt+accent}else{none},bottom:if y==rows.len()-1 {.65pt+accent}else{.38pt+rule}),
+    inset:(x:3pt,y:pad),
+    align:(x,y)=> (if y==0 and tabhead {center} else if al==auto {center} else {al.at(x)})+horizon,
+    fill:(x,y)=>if (y==0 and tabhead) {pale} else if y==accent-row {rgb("f2f6f8")}else{none},
+    ..rows.enumerate().map(row=>row.at(1).map(cell=>{
+      if (row.at(0)==0 and tabhead) or row.at(0)==accent-row {text(weight:"bold",fill:accent)[#cell]}else{[#cell]}
+    })).flatten()
+  )
+]
+#let row(a,b)=grid(columns:(35mm,1fr),inset:0pt,align:horizon,
+ [#sans(a,sz:11.7pt,color:gray)],block(width:100%,inset:(bottom:2.1mm,left:2mm),stroke:(bottom:.55pt+gray))[#text(size:13.1pt,weight:"bold",b)])
+#let entry(title,pg,target,primary:false)=block(width:100%,above:0pt,below:0pt,height:if primary {8.95mm}else{8.1mm})[
+  #link(target)[#if primary {sans(title,sz:10.65pt,b:true,color:accent)}else{h(4.5mm);text(size:10.7pt,title)}
+  #box(width:1fr)[#repeat(gap:3pt)[#text(size:8pt,fill:rule)[.]]]
+  #sans(pg,sz:9.7pt,color:gray)]
+]
+#let value(v,nd:2)={
+  let m=calc.pow(10,nd)
+  let num=int(calc.round(calc.abs(v)*m))
+  let raw=str(num)
+  let s=if raw.len()<=nd {"0"*(nd + 1 - raw.len())+raw}else{raw}
+  let neg=if v < 0 {"−"}else{""}
+  if nd==0 {neg+s}else{neg+s.slice(0,-nd)+"."+s.slice(-nd)}
+}
+
