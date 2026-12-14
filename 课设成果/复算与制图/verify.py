@@ -308,7 +308,7 @@ def documents():
         import fitz
     mm=25.4/72
     read={}
-    for no,(w,h,count) in enumerate([(210,297,1),(210,297,33),(530,380,1),(420,297,1)],1):
+    for no,(w,h,count) in enumerate([(210,297,1),(210,297,33),(500,350,1),(420,297,1)],1):
         doc=fitz.open(next(OUT.glob(f'{no:02}*.pdf')))
         check(len(doc)==count,'页数')
         pages=[]
@@ -330,21 +330,29 @@ def documents():
             check(destinations==[3,7]+list(range(9,27))+[28,30,31,33],'目录实际跳转目标')
             check(all(len(s)>400 for s in pages[2:]),'正文出现意外空页')
         if no==3:
+            check('图幅 500 × 350 mm' in pages[0],'M-01 图幅标注')
             objects=doc[0].get_drawings()
+            lines={tuple(round(z*mm,3) for z in (*i[1],*i[2]))
+                   for o in objects for i in o['items'] if i[0]=='l'}
+            check(all((x,20,x,290) in lines for x in range(10,491)),'M-01 竖向毫米网格')
+            check(all((10,y,490,y) in lines for y in range(20,291)),'M-01 横向毫米网格')
+            check((254,332,354,332) in lines,'M-01 100 mm 校准尺')
+            check((22.8,30,22.8,90) in lines,'M-01 梁高 60 mm')
+            origin_x,origin_y=30,120
             mline=next(o for o in objects if len(o['items'])==980)
             rline=next(o for o in objects if len(o['items'])==10)
             # 对真正绘出的矢量折线反算全部顶点（相对原点与缩放量）。
             for j,item in enumerate(mline['items'],1):
                 check(item[0]=='l','包络折线')
-                eq(item[2].x*mm,50+j*10/25,ab=.001)
-                eq(item[2].y*mm,130+M(j*10)/20,ab=.001)
+                eq(item[2].x*mm,origin_x+j*10/25,ab=.001)
+                eq(item[2].y*mm,origin_y+M(j*10)/20,ab=.001)
             pts=[(0,capacity(2))]
             for k,bar in enumerate([v for v in db['弯筋'] if v['layer']],3):
                 pts.extend([(bar['cross'],capacity(k-1)),(bar['low'],capacity(k))])
             pts.append((9800,capacity(6)))
             for item,(u,v) in zip(rline['items'],pts):
-                eq(item[2].x*mm,50+u/25,ab=.001)
-                eq(item[2].y*mm,130+v/20,ab=.001)
+                eq(item[2].x*mm,origin_x+u/25,ab=.001)
+                eq(item[2].y*mm,origin_y+v/20,ab=.001)
         doc.close()
     for p,values in {
         10:['1132.83','963.47','139.25','808.60','2854.4665','1754.55','1511.97'],
@@ -352,7 +360,7 @@ def documents():
         16:['179.9','1330.3','4535.5','40.5'],19:['181.10'],21:['479.22','586.92'],
         23:['83.83'],24:['0.0365','0.9998','0.621','0.754'],25:['0.18972','0.19456'],
         27:['17.432','40.478','40.5'],28:['3121.88','2200'],29:['1742.45','10.53888'],
-        30:['1742.45'],31:['C40','140','3139.91'],32:['0.20283'],33:['161.52','142.72']}.items():
+        30:['1742.45'],31:['C40','140','3139.91'],32:['0.20283'],33:['161.52','142.72','500 mm × 350 mm']}.items():
         for s in values: check(s in read[2][p-1],f'计算书 PDF 第 {p} 页缺少 {s}')
     for s in ('二级','C35','HRB400','序号 2'):
         check(s in read[1][0],'评分表参数')
@@ -364,6 +372,7 @@ def documents():
     for s in ('1330.3','4535.5','1720','2760','3800','5550'):
         check(s in read[3][0] and s in read[4][0],'两图弯点里程 '+s)
     results.append('PDF  4 份共 36 页，名称、学号、幅面、目录、书签、正文关键值和钢筋表一致')
+    results.append('M-01  图幅 500 × 350 mm，1 mm 网格、100 mm 校准尺及 60 mm 梁高已核对')
     results.append('M-01  逐点检查纸面弯矩包络 980 段和抵抗弯矩 10 段，坐标误差小于 0.001 mm')
 
 if __name__=='__main__':

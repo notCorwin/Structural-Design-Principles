@@ -576,50 +576,51 @@ def model(doc):
 
 
 def graph():
-    S=Sheet(OUT/'03 弯矩包络图与抵抗弯矩图（4开）.pdf',530,380,'M-01  弯起钢筋布置、弯矩包络图及抵抗弯矩图')
-    x,y,Y=50,40,130
+    S=Sheet(OUT/'03 弯矩包络图与抵抗弯矩图（4开）.pdf',500,350,'M-01  弯起钢筋布置、弯矩包络图及抵抗弯矩图')
+    # 图幅 500 × 350 mm。内框留左右各 10 mm，图中坐标均按实际纸面毫米绘制。
+    x,y,Y=30,30,120
     X=lambda u:x+u/25
     P=lambda m:Y+m/20
-    # 方格纸，1 mm、5 mm、10 mm 三级。0 点和纵向投影按实际纸长统一换算。
-    for j in range(501):
+    gx,gy,gw,gh=10,20,480,270
+    for j in range(gw+1):
         wt,col=(.155,'#D29985') if j%10==0 else ((.096,'#E3B8A7') if j%5==0 else (.053,'#F0D6CC'))
-        S.line(20+j,30,20+j,300,wt,col)
-        if j<=270:S.line(20,30+j,520,30+j,wt,col)
-    S.rect(20,30,500,270,.27,'#BE8879')
-    S.text(20,12.8,'钢筋混凝土简支 T 梁',6.45,'l',DK,True)
-    S.text(20,22.3,'弯起钢筋布置、弯矩包络图与抵抗弯矩图',4.15,'l',BL,True)
-    S.text(520,12.8,'M-01     左半跨   /   右半跨对称',4.05,'r',DK,True)
-    S.text(520,22.3,'结构设计原理课程设计 B      万崇文    202401150107      第 2 组      2026.12',3.58,'r',K)
-    S.text(50,34.5,'支座中心',3.12,bold=True,bg=True)
-    S.text(X(H),34.5,'跨中',3.15,bold=True,bg=True)
-    S.text(246,34.5,'A    焊接骨架纵剖面    1:25',3.4,col=BL,bold=True,bg=True)
+        S.line(gx+j,gy,gx+j,gy+gh,wt,col)
+        if j<=gh:S.line(gx,gy+j,gx+gw,gy+j,wt,col)
+    S.rect(gx,gy,gw,gh,.27,'#BE8879')
+    S.text(gx,11.8,'钢筋混凝土简支 T 梁',5.95,'l',DK,True)
+    S.text(77,11.8,'弯起钢筋布置、弯矩包络图与抵抗弯矩图',4.6,'l',BL,True)
+    S.text(259,11.8,'结构设计原理课程设计 B    万崇文    202401150107    第 2 组    2026.12',3.48,'l',K)
+    S.text(gx+gw,11.8,'M-01    左半跨  /  右半跨对称',3.9,'r',DK,True)
+    S.text(x,y-5.5,'支座中心',3.12,bold=True,bg=True)
+    S.text(X(H),y-5.5,'跨中',3.15,bold=True,bg=True)
+    S.text(X(H/2),y-5.5,'A    焊接骨架纵剖面    1:25',3.4,col=BL,bold=True,bg=True)
     half(S,x,y,25,grid=True)
-    S.dy(40,100,34,42.8,'1500',3.13)
-    S.text(335,48.4,'N9   2Φ25   架立筋',3.3,bg=True)
-    S.text(335,83.4,'N1~N6   12Φ28   焊接骨架',3.4,bg=True)
-    
+    S.dy(y,y+h/25,x-14,x-a/25,'1500',3.13)
+    S.text(315,y+8.4,'N9   2Φ25   架立筋',3.3,bg=True)
+    S.text(315,y+43.4,'N1~N6   12Φ28   焊接骨架',3.4,bg=True)
+
     for i in primary:
-        S.line(X(i.cross),70,X(i.cross),P(sec[i.layer-1]['Mu']),.19,MUT,(3,.9,.6,.9))
-        S.line(X(i.low),40+i.y/25,X(i.low),P(sec[i.layer]['Mu']),.18,ST,(2.5,1.25))
-        S.circle(X(i.cross),70,.87,.2,DK,WHITE)
-        S.text(X(i.cross)-1.75,74.4,str(i.no-2)+'′',2.85,'r',DK,bg=True)
-        S.circle(X(i.low),40+i.y/25,.72,.19,DK,DK)
-        S.text(X(i.low)+1.3,102.75,str(i.no-2),2.92,'l',K,True,bg=True)
-    S.line(x,105,x,Y,.2,MUT,(4,1,.6,1))
-    S.line(X(H),99,X(H),Y,.2,MUT,(4,1,.6,1))
+        S.line(X(i.cross),y+h/50,X(i.cross),P(sec[i.layer-1]['Mu']),.19,MUT,(3,.9,.6,.9))
+        S.line(X(i.low),y+i.y/25,X(i.low),P(sec[i.layer]['Mu']),.18,ST,(2.5,1.25))
+        S.circle(X(i.cross),y+h/50,.87,.2,DK,WHITE)
+        S.text(X(i.cross)-1.75,y+h/50+4.4,str(i.no-2)+'′',2.85,'r',DK,bg=True)
+        S.circle(X(i.low),y+i.y/25,.72,.19,DK,DK)
+        S.text(X(i.low)+1.3,y+h/25+2.75,str(i.no-2),2.92,'l',K,True,bg=True)
+    S.line(x,y+65,x,Y,.2,MUT,(4,1,.6,1))
+    S.line(X(H),y+59,X(H),Y,.2,MUT,(4,1,.6,1))
     last=0.
     for i in primary+[None]:
         u=i.low if i else H
-        S.dx(X(last),X(u),110,101,str(round(u-last)),3.15)
+        S.dx(X(last),X(u),Y-20,Y-29,str(round(u-last)),3.15)
         last=u
-    S.dx(x,X(H),118.7,110,'9800',3.22)
-    S.text(x+1.6,124.5,'B    正弯矩向下    纵向 1 mm = 20 kN·m',3.17,'l',BL,True,bg=True)
-    S.text(X(H)-.5,124.5,'横向 1 mm = 25 mm    u 由支座指向跨中',3.16,'r',K,bg=True)
+    S.dx(x,X(H),Y-11.3,Y-20,'9800',3.22)
+    S.text(x+1.6,Y-5.5,'B    正弯矩向下    纵向 1 mm = 20 kN·m',3.17,'l',BL,True,bg=True)
+    S.text(X(H)-.5,Y-5.5,'横向 1 mm = 25 mm    u 由支座指向跨中',3.16,'r',K,bg=True)
     # 坐标，向下为正弯矩
-    S.line(x,Y,450.5,Y,.38,DK);S.arrow(450.5,Y,0,3,DK)
-    S.line(x,Y,x,297,.38,DK);S.arrow(x,297,90,3,DK)
-    S.text(23.4,126.1,'M / (kN·m)',3.32,'l',K,bold=True)
-    S.text(451.8,135.1,'u/mm',2.91,'r',DK,bg=True)
+    S.line(x,Y,X(H)+8.5,Y,.38,DK);S.arrow(X(H)+8.5,Y,0,3,DK)
+    S.line(x,Y,x,gy+gh-3,.38,DK);S.arrow(x,gy+gh-3,90,3,DK)
+    S.text(gx+1.4,Y-3.9,'M / (kN·m)',3.32,'l',K,bold=True)
+    S.text(X(H)+9.8,Y+5.1,'u/mm',2.91,'r',DK,bg=True)
     for u in [0,1000,2000,3000,4000,4900,6000,7000,8000,9000,9800]:
         S.line(X(u),Y-1,X(u),Y+1.1,.26,DK)
         S.text(X(u) if u not in (0,9800) else X(u)-4.5,Y+3.65,u,2.72,bg=True)
@@ -631,9 +632,9 @@ def graph():
     for k,q in sec.items():
         xstart=X(0 if k==2 else primary[k-3].low)
         level=P(q['Mu'])
-        S.line(xstart,level,452,level,.24,MUT,(3.6,1.6))
-        S.text(456,level,'%.2f'%q['Mu'],3.3,'l',DK,True,bg=True)
-        S.text(477,level,f'{k*2}Φ28',3.1,'l',DK,bg=True)
+        S.line(xstart,level,X(H)+10,level,.24,MUT,(3.6,1.6))
+        S.text(436,level,'%.2f'%q['Mu'],3.3,'l',DK,True,bg=True)
+        S.text(457,level,f'{k*2}Φ28',3.1,'l',DK,bg=True)
         if q['inter'] is not None:
             S.circle(X(q['inter']),level,1.,.35,BL,WHITE)
             S.text(X(q['inter'])+2.8,level-3.5,chr(65+k-2),3.28,'l',BL,True,bg=True)
@@ -651,49 +652,47 @@ def graph():
     for u in (H/2,H):
         S.circle(X(u),P(moment(u)),1.07,.25,BL,BL)
     S.text(X(H/2)+3.5,P(moment(H/2))-3.75,'L/4    2140.85',3.15,'l',BL,bg=True,bold=True)
-    S.line(X(H),P(Md),452,P(Md),.28,BL)
-    S.text(456,P(Md),'2854.47   跨中设计弯矩',3.05,'l',BL,True,bg=True)
-    S.text(335,192.5,'M(u) = 2854.4665 [1 − (1 − u/9800)²]',4.05,col=BL,bold=True,bg=True)
-    S.poly([(350,197),(360,213),(360,P(moment(7750))-.2)],.26,BL)
-    S.arrow(360,P(moment(7750))-.2,90,2.8,BL)
-    S.text(135.1,278.9,'抵抗弯矩图',3.85,col=DK,bold=True,bg=True)
-    S.poly([(147,278.9),(198,278.9),(229,P(sec[5]['Mu']))],.27,DK)
-    S.arrow(229,P(sec[5]['Mu']),-21,2.8,DK)
+    S.line(X(H),P(Md),X(H)+10,P(Md),.28,BL)
+    S.text(436,P(Md),'2854.47   跨中设计弯矩',3.05,'l',BL,True,bg=True)
+    S.text(315,Y+62.5,'M(u) = 2854.4665 [1 − (1 − u/9800)²]',4.05,col=BL,bold=True,bg=True)
+    S.poly([(330,Y+67),(340,Y+83),(X(7750),P(moment(7750))-.2)],.26,BL)
+    S.arrow(X(7750),P(moment(7750))-.2,90,2.8,BL)
+    S.text(115.1,Y+148.9,'抵抗弯矩图',3.85,col=DK,bold=True,bg=True)
+    S.poly([(127,Y+148.9),(178,Y+148.9),(209,P(sec[5]['Mu']))],.27,DK)
+    S.arrow(209,P(sec[5]['Mu']),-21,2.8,DK)
     # 侧栏图例
-    S.rect(456,40,59,67,.24,ST,WHITE)
-    S.text(460,45.7,'线型与定位',3.65,'l',DK,True)
+    S.rect(435,y,51,67,.24,ST,WHITE)
+    S.text(438,y+5.7,'线型与定位',3.65,'l',DK,True)
     for j,(name,coll,dsh,th) in enumerate([('主筋 / 抵抗弯矩',DK,(),.62),('弯矩包络',BL,(),.62),
                               ('焊接斜筋',CY,(),.46),('弯起点投影',MUT,(2.5,1.25),.2),('梁轴交点投影',MUT,(3,.9,.6,.9),.2)]):
-        yy=54+7.95*j; S.line(460,yy,473,yy,th,coll,dsh)
-        S.text(476,yy,name,2.94,'l')
-    S.text(460,94.2,'1~4 对应 N3~N6 下弯点',2.83,'l')
-    S.text(460,101.4,'1′~4′ 为相应梁轴交点',2.83,'l')
-    S.text(456,121,'承载力与截面纵筋',3.36,'l',bold=True,bg=True)
-    S.text(456,129,'水平虚线为各级承载力延长线',2.81,'l',MUT,bg=True)
-    S.text(456,139,'A~D 为延长线与包络交点',2.81,'l',MUT,bg=True)
+        yy=y+14+7.95*j; S.line(438,yy,449,yy,th,coll,dsh)
+        S.text(452,yy,name,2.94,'l')
+    S.text(438,y+54.2,'1~4 对应 N3~N6 下弯点',2.83,'l')
+    S.text(438,y+61.4,'1′~4′ 为相应梁轴交点',2.83,'l')
+    S.text(436,Y-9,'承载力与截面纵筋',3.36,'l',bold=True,bg=True)
+    S.text(436,Y-1,'水平虚线为各级承载力延长线',2.81,'l',MUT,bg=True)
+    S.text(436,Y+9,'A~D 为延长线与包络交点',2.81,'l',MUT,bg=True)
     # 下方数据表
-    S.heading(20,308,'C','弯点与折线控制坐标','u 以支座为零，长度单位 mm')
+    S.heading(gx,296.2,'C','弯点与折线控制坐标','u 自支座起算，长度单位 mm，弯矩单位 kN·m')
     rows=[['钢筋','上折点 u','梁轴交点 u′','下折点 u','弯后 Mu','弯前 Mu','不需要点 u','充分利用点 u']]
     for i,j in zip(primary,bent):
         r=i.layer
         rows.append([f'2{i.id}',f'{i.up:.1f}',f'{i.cross:.1f}',f'{i.low:.0f}',f"{sec[r-1]['Mu']:.2f}",f"{sec[r]['Mu']:.2f}",
                      f"{j['un']:.1f}",(f"{j['uf']:.1f}" if j['uf'] else '无交点')])
-    table(S,20,314,[22,26,32,26,29,29,33,35],[8.55]*5,rows,font=3.08)
-    S.text(20,364,'相邻两级抵抗弯矩由梁轴交点至下弯点连成直线。N7、N8 只参与抗剪，不增加抵抗弯矩。',3.25,'l')
-    S.text(20,371.1,'全水平主筋的保守复核另见计算书，弯弧段不提前计入。',3.15,'l',MUT)
-    S.heading(264,308,'D','复画与校尺','按实际尺寸打印，禁止适应纸张')
-    for j,tt in enumerate(['支座至跨中 392.0 mm，梁高 60.0 mm，弯矩零线与钢筋纵轴共用同一里程。',
-        '跨中包络深 142.72 mm，最高抵抗弯矩深 161.52 mm。各值由零线向下量取。',
-        'N7 上、下折点分别为 0、1330.3。N8 上、下折点分别为 3300、4535.5。',
-        '斜段 45°，上、下折点取理论切线交点。弯弧及锚固详见 S-01。']):
-        S.text(264,318+8.05*j,tt,3.24,'l',K)
-    S.line(264,360,364,360,.35,DK)
+    table(S,gx,301.5,[22,26,32,26,29,29,33,35],[7.7]*5,rows,font=3.08)
+    S.heading(254,296.2,'D','复画与校尺','按实际尺寸 100% 打印，关闭适应纸张')
+    for j,tt in enumerate(['支座至跨中 392 mm，梁高 60 mm。上下两图竖向对齐，共用里程。跨中包络深 142.72 mm，最高抵抗弯矩深 161.52 mm。',
+        'N7 上、下折点里程为 0、1330.3 mm，N8 为 3300、4535.5 mm。斜段均为 45°，折点按切线交点计，弯弧及锚固详见 S-01。',
+        '从梁轴交点到下弯点以直线连接相邻两级抵抗弯矩。N7、N8 只参与抗剪。仅计水平主筋的复核见计算书第 11 页。']):
+        S.text(254,304.6+7.25*j,tt,3.16,'l',K,limit=236)
+    # 独立的 100 mm 校尺，供核对打印比例。
+    S.line(254,332,354,332,.35,DK)
     for j in range(11):
-        S.line(264+10*j,360-(2.7 if j%5==0 else 1.4),264+10*j,360+.6,.25,DK)
-        if j%5==0:S.text(264+10*j,365.2,f'{10*j}',2.95)
-    S.text(370,360,'mm',3.2,'l',MUT)
-    S.text(520,359.3,'长沙理工大学    土木与环境工程学院',3.55,'r',DK,True)
-    S.text(520,369,'图幅 530 × 380 mm    第 1 张 / 共 1 张',3.02,'r',MUT)
+        S.line(254+10*j,332-(2.7 if j%5==0 else 1.4),254+10*j,332+.6,.25,DK)
+        if j%5==0:S.text(254+10*j,337.2,f'{10*j}',2.95)
+    S.text(360,332,'mm',3.2,'l',MUT)
+    S.text(gx+gw,330.2,'长沙理工大学    土木与环境工程学院',3.55,'r',DK,True)
+    S.text(gx+gw,338,f'图幅 {S.w} × {S.h} mm    第 1 张 / 共 1 张',3.02,'r',MUT)
     S.finish()
 
 
