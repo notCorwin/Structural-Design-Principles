@@ -22,6 +22,7 @@ def guide(data):
     crack = checks["crack"]["value"]
     nominal = checks["nominal"]["value"]
     n3 = next(r for r in data["弯筋"] if r["id"] == "N3")
+    n7 = next(r for r in data["弯筋"] if r["id"] == "N7")
     ctrl = data["控制值"]
     location = "跨中" if ctrl["crack_at_mid"] else next(
         r["id"] + " 下切点靠支座侧" for r in data["弯筋"] if r["layer"] and r["tang"] == ctrl["crack"]["u"])
@@ -54,18 +55,18 @@ def guide(data):
 | --- | --- | --- |
 | 跨中基本、频遇、准永久弯矩 | {m.Md:.2f}、{m.Ms:.2f}、{m.Ml:.2f} kN·m | 01 |
 | 纵筋 | 跨中 {columns*mid['k']}Φ{bar.d:g}，支座 {columns*end['k']}Φ{bar.d:g}。N3～N6 各 2Φ{bar.d:g} 弯起，N9 为 2Φ{bar.d9:g} 架立筋 | 02～03、05 |
-| 梁端定位 | 自支座中心向跨中量，N3 上端 {n3['start']:.2f} mm，上折点 {n3['up']:.1f} mm，梁轴交点 {n3['cross']:.1f} mm，下折点 {n3['low']:g} mm。与 N7 的外径包络余量 {checks['end_gap']['value']:.2f} mm | 05～07 |
+| 梁端定位 | 自支座中心向跨中量，N3 上端 {n3['start']:.2f} mm，上折点 {n3['up']:.1f} mm，梁轴交点 {n3['cross']:.1f} mm，下折点 {n3['low']:g} mm。N7 上直 {n7['legs']:g} mm（距端 {g.a+n7['start']:.2f} mm）。N7 与 N3、N1/N2、箍钩外径净余分别为 {checks['end_gap']['value']:.2f}、{checks['upturn']['value']:.2f}、{data['保护层与净距']['hook_n7']:.2f} mm | 05～07 |
 | 抗弯 | 跨中 {mid['Mu']:.2f} kN·m。仅计完整水平主筋时，下切点最小余量 {strength:.2f} kN·m | 06～07 |
-| 抗剪 | {p.tie} 双肢 φ{bar.dt:g}，端部 {sv.sv1:g} mm，一般区 {sv.sv2:g} mm，共 {len(data['箍筋站位'])} 道。N7、N8 每端各 2Φ{bar.dh:g} | 04～05、08 |
+| 抗剪 | {p.tie} 双肢 φ{bar.dt:g}，端部 {sv.sv1:g} mm，一般区 {sv.sv2:g} mm，共 {len(data['箍筋站位'])} 道。每端 N7 为 2Φ{bar.d7:g}，N8 为 2Φ{bar.dh:g} | 04～05、08 |
 | 起吊跨中 | 上缘压应力 {stress['sc']:.2f} MPa，最低排钢筋拉应力 {stress['sb']:.2f} MPa | 09～10 |
-| 吊点负弯矩 | {neg['M']:.6f} kN·m。换算截面仅计 N9，梁底压应力 {neg['sc']:.4f} MPa，N9 拉应力 {neg['ss']:.4f} MPa。按同一曲率估算 N13 拉应力为 {neg['sb']:.4f} MPa | 09～10 |
+| 吊点负弯矩 | {neg['M']:.6f} kN·m（吊点距端 {lift.lift:g} mm，零点 {lift.zero:.2f} mm）。换算截面保守仅计 N9，梁底压应力 {neg['sc']:.4f} MPa，N9 拉应力 {neg['ss']:.4f} MPa，N13 同曲率估算 {neg['sb']:.4f} MPa | 09～10 |
 | 最大裂缝宽度 | {location}控制，距支座 {ctrl['crack']['u']:.2f} mm。按外径、公称直径量取保护层时分别为 {crack:.5f} mm、{nominal:.5f} mm | 11 |
 | 挠度与上拱 | 活载长期挠度 {df['wq']:.2f} mm，限值 {df['limit']:.2f} mm。跨中上拱 {df['adopt']:.1f} mm，四分点 {df['quarter']:.1f} mm | 12～13 |
 | 净量 | {p.main} 为 {mass[p.main]:.2f} kg，{p.tie} 为 {mass[p.tie]:.2f} kg，合计 {amount['总kg']:.2f} kg。{p.concrete} 为 {amount['混凝土m3']:.5f} m³ | 14 |
 
 **仅供本次课程设计。** 题设材料、耐久性、翼缘端厚、结构等级和适用跨径的差异见[第 8.2 节](<{BOOK}#page=23>)。两组补充对照仅保存在数值文件里。不能直接用于施工或吊装。
 
-起吊按两端各距梁端 {lift.lift:g} mm、重度 {lift.gs:g} kN/m³、自重动力系数 {lift.dyn:g} 计算，假定起吊时达到设计取值。题设仅有弯剪包络，斜截面另按不计斜筋的抗剪下限复核。翼板按构造配筋。净量不计横隔梁、湿接缝、接头增量、损耗或临时设施。
+起吊按两端各距梁端 {lift.lift:g} mm（支座中心线）、重度 {lift.gs:g} kN/m³、自重动力系数 {lift.dyn:g} 计算，假定起吊时达到设计强度；N3 上直段全程位于受压区，N7 上直段按受拉端 20d 构造。题设仅有弯剪包络，斜截面另按不计斜筋的抗剪下限复核。翼板按构造配筋。净量不计横隔梁、湿接缝、接头增量、损耗或临时设施。吊点局部承压冲切、吊具锚固、侧向稳定及异径侧焊工艺另核。
 
 ## 一键复算
 

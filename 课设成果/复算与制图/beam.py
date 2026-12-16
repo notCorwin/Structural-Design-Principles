@@ -58,6 +58,12 @@ top, first, tail = layout.top, layout.first, rule.top_leg*d
 dh, dt, dw, d9, d12, d13 = layout.dh, layout.dt, layout.dw, layout.d9, layout.d12, layout.d13
 od9, od10, od8, od_aux = OUTER[d9], OUTER[d12], OUTER[d13], OUTER[dh]
 stR, side_z, z, zaux, aux_top, aux_rise, wing_top, wing_long = cage(b,do,work_cover)
+# N7 与 N8 分别放样。Φ6 按 GB 1499.2—2024 表 3 的公称内径 5.8 与横肋高 0.6 计外包直径 7.0 mm。
+d7, od7, z7 = layout.d7, OUTER[layout.d7], layout.z7
+require(0 < z-z7 < min(od9+od7,do+od7)/2,"N7 与 N9 或 N2 无法贴靠")
+require(0.60<=rule.shear_share<=1.0,"剪力分担比例超出第 5.2.13 条范围")
+y7=ceil(10*(top+sqrt(((od9+od7)/2)**2-(z-z7)**2)))/10
+rise7=ceil(10*sqrt(((do+od7)/2)**2-(z-z7)**2))/10
 wing_pitch, long_pitch = layout.wing_pitch, layout.long_pitch
 wing_first, wing_stations, wing_z, waist_y, extra_y = mesh(L0,bi,b,h,work_cover)
 upper_main = top + (od9+do)/2
@@ -120,9 +126,9 @@ class Bend:
     @property
     def id(self): return f'N{self.no}'
     @property
-    def ytop(self): return upper_main if self.layer else aux_top
+    def ytop(self): return upper_main if self.layer else (y7 if self.no==7 else aux_top)
     @property
-    def diameter(self): return d if self.layer else dh
+    def diameter(self): return d if self.layer else (d7 if self.no==7 else dh)
     @property
     def R(self): return rule.bend_factor*self.diameter
     @property
@@ -136,17 +142,17 @@ class Bend:
     @property
     def tang(self): return self.low+self.cut
     @property
-    def legs(self): return tail if self.layer else rule.top_leg*dh
+    def legs(self): return tail if self.layer else (layout.upper7 if self.no==7 else rule.top_leg*dh)
     @property
     def start(self): return self.up-self.cut-self.legs
     @property
-    def stop(self): return L-self.start if self.layer else self.tang+rule.low_leg*dh
+    def stop(self): return L-self.start if self.layer else self.tang+self.straight
     @property
     def oblique(self): return self.D*sqrt(2)-2*self.cut
     @property
     def arcs(self): return self.R*pi/2
     @property
-    def straight(self): return L-2*self.tang if self.layer else rule.low_leg*dh
+    def straight(self): return L-2*self.tang if self.layer else (layout.lower7 if self.no==7 else rule.low_leg*dh)
     @property
     def length(self):
         return self.straight+(2 if self.layer else 1)*(self.legs+self.oblique+self.arcs)
@@ -158,7 +164,7 @@ def mainbend(k,low):
     return Bend(k,k,y,low-(y-upper_main))
 
 # N3 上直段与 N7 上弯弧及相邻斜段。左右两端、两列骨架对称。
-end_radii = (do+od_aux)/2
+end_radii = (do+od7)/2
 
 def end_axis(n3,n7):
     """上直段向跨中延伸，越过 N7 的投影后，端头至 N7 的轴距单调增加。"""
@@ -170,7 +176,7 @@ def end_axis(n3,n7):
     else:  # 最近点转至 45° 斜直段
         planar = (n3.start-n7.up+n7.ytop-n3.ytop)/sqrt(2)
     # 立面投影仍相交时，只能计入两筋所在平面的横向间隔。
-    return hypot(z-zaux,max(0,planar))
+    return hypot(z-z7,max(0,planar))
 
 def end_lower_limit(lo,hi,n7):
     """在抗弯和裂缝许可范围内，反求 N3 端头避开 N7 外径包络的最小下折里程。"""
@@ -205,7 +211,7 @@ def setout(target, lower, upper, name):
 
 def arrange():
     # 抗力交点、下切点、充分利用点和上一排衔接共同限制下折点。
-    n7=Bend(7,0,h-rise[1]-aux_rise,0.)
+    n7=Bend(7,0,h-rise[1]-rise7,0.)
     rows=[]
     limits=[]
     for k,target in enumerate(layout.lower_targets,k0+1):
@@ -376,18 +382,36 @@ Vt=qk*liftspan/2
 def hoistM(u):
     x=(u+a-lift)/1000
     return Mneg+qk*x*(liftspan-x)/2 if x>=0 else -qk*((u+a)/1000)**2/2
+# 梁端 s=0，s0 为靠近该端的内侧弯矩零点。上直段跨零点时从严按受拉端核查。
+s0=2*lift/(1+sqrt(1-4*lift/L0))
+anchors=[]
+for row in bends:
+    tip=row.start+a
+    tangent=tip+row.legs
+    # 第一排专设筋即使在假设吊点改变时也保留受拉端构造。
+    ratio=20 if row.no==7 or tip<=s0 else 10
+    weld=rule.weld_factor*row.diameter
+    anchors.append(dict(id=row.id,tip=tip,tangent=tangent,margin=tip-s0,factor=ratio,
+                        required=ratio*row.diameter,leg=row.legs,weld=weld,
+                        overlap=tangent-max(tip,first),Mtip=hoistM(row.start)))
+n3_anchor=next(r for r in anchors if r['id']=='N3')
 liftrows=[]
 for k,t in zip(levels,[v.tang for v in primary]+[H]):
     p=sec[k]
     cr=cracked(bf,hef,p['As'],p['h0'],n)
     liftrows.append(dict(k=k,t=t,**cr,**stresses(hoistM(t),cr,p['h0'],h-a1)))
 crmid=liftrows[-1]
-# 吊点梁底受压。简化开裂截面仅计通长 N9 的刚度，另按同一曲率估算翼板纵筋 N13。
+# 吊点梁底受压。按 JTG 3362—2018 第 7.2.4 条保守采用开裂换算截面，仅计通长 N9 的刚度，
+# 忽略梁底受压筋 N1、N2 与翼板纵筋 N13 的刚度贡献，另按同一曲率估算 N13 拉应力。
 require(first < lift and 0 < wing_long < top < h, "请核对吊点处 N9、N13 的范围及层位")
+nAs9=n*2*Abar(d9)
 crneg=cracked(b,0,2*Abar(d9),h-top,n)
 require(crneg['x'] <= h-root, "吊点压区已伸入翼板，不能按腹板宽度计算")
 stneg=stresses(Mneg,crneg,h-top,h-wing_long)
-stneg.update(h13=h-wing_long,z9=h-top-crneg['x']/3)
+y_plain=(b*h*h/2+(bi-b)*hef*hef/2)/A
+S_top_plain=(bi*y_plain**2-(bi-b)*(y_plain-hef)**2)/2
+Mcr_top=2*ftk*S_top_plain/1e6
+stneg.update(h13=h-wing_long,z9=h-top-crneg['x']/3,nAs=nAs9,web_clear=h-root-crneg['x'],Mcr_top=Mcr_top)
 # 用三角形压应力时合力深度不超过 x/3（上宽下窄），取全梁保守力臂。
 zmin=min([sec[r['k']]['h0']-r['x']/3 for r in liftrows]+[stneg['z9']])
 tau=Vt*1000/(b*zmin)
@@ -482,6 +506,27 @@ def option(newedge,grade1=IMPORTANCE['一级']):
                 w=w,wn=wn,wq=df['wq'],cam=df['cam'],Vcon=(A+dq*1e6/gs)*L0*1e-9)
 options=[option(rule.edge_min),option(rule.edge_joint)]
 
+# 箍筋 135° 弯钩直尾与上部纵筋、专设斜筋的横断面外径包络净距。
+def seg_point_dist(ax,ay,bx,by,px,py):
+    abx,aby=bx-ax,by-ay
+    t=max(0.,min(1.,((px-ax)*abx+(py-ay)*aby)/(abx*abx+aby*aby)))
+    return hypot(px-(ax+t*abx),py-(ay+t*aby))
+hk_x0,hk_y0=-z+stR/sqrt(2),top-stR/sqrt(2)
+hk_x1,hk_y1=hk_x0+hook_tail/sqrt(2),hk_y0+hook_tail/sqrt(2)
+hook_gaps={
+    'N7':seg_point_dist(hk_x0,hk_y0,hk_x1,hk_y1,-z7,y7)-(dt+od7)/2,
+    'N8':seg_point_dist(hk_x0,hk_y0,hk_x1,hk_y1,-zaux,aux_top)-(dt+od_aux)/2,
+    'main':seg_point_dist(hk_x0,hk_y0,hk_x1,hk_y1,-z,upper_main)-(dt+do)/2,
+    'N9':stR-dt/2-od9/2,
+}
+clearance['hook_n7']=hook_gaps['N7']
+clearance['hook_n8']=hook_gaps['N8']
+clearance['hook_min']=min(hook_gaps.values())
+clearance['stirrup_end']=first-dt/2
+clearance['upturn_tie']=(a-first-dt/2)-(-endxc+r1+do/2)
+nearby=extras[0]
+clearance['upturn_gap']=min(hypot(z-z7,max(0,endtop-y7)),nearby.up-nearby.cut-(endxc-r2))-(do+od7)/2
+
 # 同一套判定供计算书、校核与错误提示使用。以全精度比较，只在输出时取舍。
 def evaluate():
     verdict = {}
@@ -493,10 +538,21 @@ def evaluate():
     test("neutral","受压区高度",mid['x'],"<=",hef,"mm")
     test("depth_ratio","相对受压区高度",mid['xi'],"<=",xi_b)
     test("ratio","支座配筋率",end['p'],">=",rho_min,"%")
-    test("cover","最外层保护层",min(clearance[j] for j in ('bottom','side','top','flange_bottom','face')),">=",cover_min,"mm")
+    test("cover","最外层保护层",min(clearance[j] for j in ('bottom','side','top','flange_bottom','face','stirrup_end')),">=",cover_min,"mm")
     test("clear","主筋净距",clearance['net'],">=",clearance['net_min'],"mm")
     test("aux_clear","专设斜筋横向净距",2*zaux-od_aux,">=",rule.clear_min,"mm")
     test("end_gap","N3 上端与 N7 外径包络余量",clearance['end_gap'],">=",0,"mm")
+    test("n3_margin","N3 上直段端头到吊装弯矩零点的距离",n3_anchor["margin"],">",0,"mm")
+    test("anchor","弯筋上端直段最小锚固余量",min(r['leg']-r['required'] for r in anchors),">=",0,"mm")
+    test("lower_aux","专设斜筋下直段最小锚固余量",min(i.straight-20*i.diameter for i in extras),">=",0,"mm")
+    test("weld_space","弯折处双面侧焊缝最小可布长度余量",
+         min(min(r["overlap"],i.straight)-r["weld"] for r,i in zip(anchors,bends)),">=",0,"mm")
+    test("end_cover","弯筋端头距梁端最小值",min(r["tip"] for r in anchors),">=",cover_min,"mm")
+    test("upturn","N7 上端与 N1、N2 竖直段端部外径包络余量",clearance['upturn_gap'],">=",0,"mm")
+    test("n7","N7 两筋横向净距",2*z7-od7,">=",rule.clear_min,"mm")
+    test("hook_clear","箍筋弯钩与上部纵筋及斜筋最小净距",clearance['hook_min'],">=",0,"mm")
+    test("upturn_tie","N1 竖直段与首道箍筋纵向净距",clearance['upturn_tie'],">=",0,"mm")
+    test("neg_web","吊点压区位于腹板内余量",stneg['web_clear'],">=",0,"mm")
     test("waist","腹板侧筋面积",clearance['waist'],">=",clearance['side_min'],"mm²")
     test("waist_end","端部侧筋面积",clearance['waist_end'],"<=",clearance['side_max'],"mm²")
     test("extra","翼缘超宽区钢筋面积",clearance['extra'],">=",clearance['required'],"mm²")
@@ -543,6 +599,9 @@ def prove(verdict):
     require(2*stR-dt>d and stH+dt<=h-2*cover_min and hook_tail>=5*dt,"箍筋内径、高度或钩尾不足")
     require(abs(((z-zaux)**2+aux_rise**2)**.5-(do+od_aux)/2)<.06 and
             abs(((z-zaux)**2+(aux_top-top)**2)**.5-(od9+od_aux)/2)<.06,"专设斜筋横向定位异常")
+    require(extras[0].up==0 and extras[0].diameter==d7,"首排斜筋定位异常")
+    require(all(i.R*2-i.diameter>=20*i.diameter for i in bends),"弯弧内径不足")
+    require(-1e-8<=hypot(z-z7,rise7)-(do+od7)/2<.1 and -1e-8<=hypot(z-z7,y7-top)-(od9+od7)/2<.06,"N7 竖向定位异常")
     require(isclose(stirrups[n1],uchange) and isclose(stirrups[n1+n2],H),"变箍处或跨中缺箍")
     require(len(set(stirrups))==len(stirrups)==2*(n1+n2)+1 and
             max(y-x for x,y in zip(stirrups,stirrups[1:]))==sv2,"箍筋重叠或漏排")
@@ -584,6 +643,7 @@ def results():
                          d9=d9,od9=od9,d12=d12,d13=d13,od10=od10,od8=od8,od_aux=od_aux,side_z=side_z,
                          wing_top=wing_top,wing_long=wing_long,wing_pitch=wing_pitch,wing_first=wing_first,
                          wing_stations=wing_stations,wing_z=wing_z,long_pitch=long_pitch,
+                         d7=d7,od7=od7,z7=z7,top7=y7,rise7=rise7,
                          zaux=zaux,aux_top=aux_top,aux_rise=aux_rise,upper_main=upper_main,rise=rise,
                          stW=stW,stH=stH,stR=stR,hook_tail=hook_tail,zerox=zerox,endxc=endxc,endyc=endyc,
                          r1=r1,r2=r2,endtop=endtop,endleg=endleg,extra_len=extra_len,
@@ -594,7 +654,7 @@ def results():
                             dense=floor_strength(sv1),spacing_limit=sv_bound,Vsb0=Vprime-Vcs0,alpha=alpha,Vchange=shear(uchange),xi=xi,
                             sv1=sv1,sv2=sv2,uchange=uchange,n1=n1,n2=n2,rho=Asv/(b*sv2)),
                  斜截面=checks,箍筋站位=stirrups,起吊正弯矩=liftrows,起吊负弯矩={**stneg,**crneg},
-                 起吊主拉=dict(Vt=Vt,zmin=zmin,tau=tau,taus=taus,gs=gs,lift=lift,dyn=dyn,g=g,
+                 端部锚固=anchors,起吊主拉=dict(zero=s0,margin=n3_anchor["margin"],Vt=Vt,zmin=zmin,tau=tau,taus=taus,gs=gs,lift=lift,dyn=dyn,g=g,
                             weight=g*L0/1000,trigger=rule.tau_trigger*ftk,qk=qk,R=qk*L0/2000,span=liftspan,Mpos=Mpos,Mneg=Mneg),裂缝=cracks,挠度=deform,钢筋=steel,
                  数量=dict(分规格=by_size,分级质量kg=mass,总kg=total,混凝土m3=vol,含钢量=total/vol),对照=options,
                  画图坐标=[gridrecord(u) for u in stations()])

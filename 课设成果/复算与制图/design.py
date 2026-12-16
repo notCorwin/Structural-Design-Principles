@@ -10,7 +10,7 @@ CONCRETE = {
     "C40": dict(ftk=2.40, fcd=18.4, Ec=32500., eta=1.45),
 }
 STEEL = {"HRB400": (200000., 330., .53), "HPB300": (210000., 250.)}
-OUTER = {8: 9.2, 10: 11.5, 25: 28.4, 28: 31.6, 32: 35.8}
+OUTER = {6: 7.0, 8: 9.2, 10: 11.5, 25: 28.4, 28: 31.6, 32: 35.8}
 IMPORTANCE = {"二级": 1., "一级": 1.1}
 
 # 沿用本题的计算口径。百分数名称以 pct 结尾，其他配筋率用小数。
@@ -20,8 +20,8 @@ rule = SimpleNamespace(
     clear_min=40., clear_factor=1.25, min_factor=45, min_pct=.20, pct_cap=2.5,
     side_min=.001, side_max=.002, wing_min=.004, side_pitch=200, end_min=100, end_max=150,
     through_fraction=.2, inner_factor=5, bend_factor=10.5, top_leg=10, low_leg=20, weld_factor=5,
-    shear_share=.95, shear_size=.51, shear_limit=.50, shear_conc=.45, shear_bar=.75,
-    alpha1=1., alpha3=1.1, shear_slope=.6, sv_factor=.2, sv_min=.0014,
+    shear_share=.98, shear_size=.51, shear_limit=.50, shear_conc=.45, shear_bar=.75,
+    alpha1=1., alpha3=1.1, shear_slope=.6, sv_factor=.45**2, sv_min=.0014,
     sv_abs_max=400, sv_dmin=8, proj_factor=.6, m_cap=3.,
     conc_stress=.80, steel_stress=.75, tau_trigger=.25,
     crack_max=.20, rho_lo=.01, rho_hi=.10, crack_lever=.87, crack_de=1.3,
@@ -31,7 +31,7 @@ rule = SimpleNamespace(
 )
 # 这里均为设计选择，不填入由它们推导出的长度、配筋面积、箍筋道数及质量。
 layout = SimpleNamespace(
-    lift=400., allowance=1., first=30., top=67.6, support_layers=2, columns=2,
+    lift=180., d7=6, z7=26.5, upper7=120., lower7=200., allowance=1., first=30., top=67.6, support_layers=2, columns=2,
     main_diameters=(25, 28, 32), layer_choices=(4, 5, 6),
     d9=25, dt=8, dw=6, dh=10, d12=10, d13=8, wing_pitch=200, long_pitch=150,
     hook_radius_factor=2.5, hook_tail_factor=7, corner_offset=12., end_extension=500.,

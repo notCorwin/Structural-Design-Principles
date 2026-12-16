@@ -80,27 +80,62 @@ class Recalculation(unittest.TestCase):
         self.assertLess(lower["斜截面"][0]["m"],lower["计算系数"]["m_cap"])
         self.assertTrue(lower["斜截面"][0]["trace"][-1]["bisected"])
         self.loads[6] = "556.25"
-        higher = self.calculate()
-        self.assertGreater(higher["抗剪设计"]["uchange"],lower["抗剪设计"]["uchange"])
+        # 原先试验的高剪力工况越过 2Φ6 能力。先验证会被拒绝，再用增配箍筋的工况。
+        self.write_input()
+        self.execute("beam.py",expect_error="各排斜筋最小面积余量")
+        self.execute("-c","import design; design.rule.shear_share=.99; import beam; beam.save()")
+        self.execute("verify.py","--numbers")
+        higher=json.loads(self.data.read_text(encoding="utf-8"))
+        self.assertLess(higher["抗剪设计"]["sv2"],lower["抗剪设计"]["sv2"])
+        from design import stirrup_plan
+        def transition(V):
+            return stirrup_plan(start=-150,half=9800,h=1500,max_pitch=160,
+                                shear=lambda s:V-(V-131.81)*s/9800,
+                                resistance=lambda pitch:479.22*(150/pitch)**0.5)[2]
+        self.assertGreater(transition(556.25),transition(489.25))
         self.assertGreater(len(higher["箍筋站位"]),len(lower["箍筋站位"]))
         self.assertGreater(higher["数量"]["总kg"],lower["数量"]["总kg"])
 
     def test_lift_overhang_and_top_layers(self):
         base = self.calculate()
         neg = base["起吊负弯矩"]
-        self.assertAlmostEqual(neg["M"], -1.317888)
-        self.assertAlmostEqual(neg["sc"], .0364537094)
-        self.assertAlmostEqual(neg["ss"], .9998091344)  # N9
-        self.assertAlmostEqual(neg["sb"], 1.0214705304)  # N13，同曲率
+        self.assertAlmostEqual(neg["M"], -0.26687232)
+        self.assertAlmostEqual(neg["sc"], .0073818762)
+        self.assertAlmostEqual(neg["ss"], .2024613497)  # N9
+        self.assertAlmostEqual(neg["sb"], .2068477824)  # N13，同曲率
         self.assertEqual(base["自动验算"]["steel"]["value"], base["起吊正弯矩"][-1]["sb"])
         # 仅改变吊点至梁端的距离，截面参数不变，弯矩和应力按悬臂长度平方变化。
-        self.execute("-c", "import design; design.layout.lift=500.; import beam; beam.save()")
+        self.execute("-c", "import design; design.layout.lift=200.; import beam; beam.save()")
         self.execute("verify.py", "--numbers")
         changed = json.loads(self.data.read_text(encoding="utf-8"))["起吊负弯矩"]
-        for key in ("x", "I", "z9", "h13"):
+        for key in ("x", "I", "z9", "h13", "nAs", "Mcr_top"):
             self.assertEqual(changed[key], neg[key])
         for key in ("M", "sc", "ss", "sb"):
-            self.assertAlmostEqual(changed[key] / neg[key], (500/400)**2)
+            self.assertAlmostEqual(changed[key] / neg[key], (200/180)**2)
+
+    def test_lift_anchor_and_3d_clearance_limits(self):
+        db=self.calculate()
+        self.assertAlmostEqual(db["起吊主拉"]["zero"],181.653200667)
+        self.assertAlmostEqual(db["起吊主拉"]["margin"],47.368011995)
+        self.assertEqual([a["factor"] for a in db["端部锚固"]],[20,10,10,10,10,10])
+        self.assertAlmostEqual(db["端部锚固"][0]["tip"],33.90454557)
+        self.assertAlmostEqual(db["剪力分配"][0]["need"],52.78529528)
+        self.assertAlmostEqual(db["剪力分配"][0]["have"],56.54866776)
+        self.assertGreater(db["自动验算"]["hook_clear"]["value"], 1.5)
+        self.assertGreater(db["自动验算"]["upturn_tie"]["value"], 2.0)
+        before=self.data.read_bytes()
+        for change,error in [("layout.lift=226.40","N3 上直段端头到吊装弯矩零点"),
+                             ("layout.lift=400.","弯筋上端直段最小锚固余量"),
+                             ("layout.z7=27.3","N7 上端与 N1、N2 竖直段端部外径包络余量"),
+                             ("layout.upper7=119.","弯筋上端直段最小锚固余量"),
+                             ("layout.upper7=130.","弯筋端头距梁端最小值"),
+                             ("layout.lower7=119.","专设斜筋下直段最小锚固余量"),
+                             ("rule.shear_share=.95","各排斜筋最小面积余量")]:
+            with self.subTest(change=change):
+                self.execute("-c",f"import design; design.{change}; import beam; beam.save()",expect_error=error)
+                self.assertEqual(before,self.data.read_bytes())
+        self.execute("-c","import design; design.layout.lift=226.39; import beam; beam.save()")
+        self.execute("verify.py","--numbers")
 
     def test_optional_and_out_of_range_positions(self):
         for first in (None, 1000000):
@@ -120,10 +155,10 @@ class Recalculation(unittest.TestCase):
         main = next(r for r in db["弯筋"] if r["id"] == "N3")
         self.assertEqual(main["low"], 1740)
         self.assertAlmostEqual(main["start"], 49.02121266)
-        self.assertAlmostEqual(db["自动验算"]["end_gap"]["value"], 5.01060418)
+        self.assertAlmostEqual(db["自动验算"]["end_gap"]["value"], 3.984233716)
         for key in ("crack", "nominal"):
             self.assertEqual(db["控制值"][key]["u"], main["tang"])
-        # 原位置使上弯弧与端头的外径包络重叠。按整步调整后，最近点仍在圆弧上。
+        # 原位置使上弯弧与端头的外径包络重叠。按整步调整后，最近点在 N7 的斜直段上。
         self.execute("-c", "import design; design.layout.lower_targets="
                      "(1720, *design.layout.lower_targets[1:]); import beam; beam.save()")
         self.execute("verify.py", "--numbers")
@@ -131,7 +166,7 @@ class Recalculation(unittest.TestCase):
         limit = changed["弯点范围"][0]
         self.assertGreater(limit["lower"], 1720)
         self.assertEqual(limit["station"], 1730)
-        self.assertAlmostEqual(changed["自动验算"]["end_gap"]["value"], .34329053)
+        self.assertAlmostEqual(changed["自动验算"]["end_gap"]["value"], .0634556094)
 
     def test_no_room_for_end_preserves_results(self):
         self.calculate()

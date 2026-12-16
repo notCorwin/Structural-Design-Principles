@@ -169,28 +169,83 @@ def end_distance(tip,center,radius,first,last):
     entry=cy-sqrt(radius**2-(x-cx)**2) if x<first[0] else first[1]+x-first[0]
     check(entry>y,'N3 上直段与 N7 投影相交')
     diagonal=nearest(lambda t:(first[0]+t*(last[0]-first[0]),first[1]+t*(last[1]-first[1])))
-    return hypot(cfg.z-cfg.zaux,min(nearest(arc),diagonal))
+    return hypot(cfg.z-cfg.z7,min(nearest(arc),diagonal))
 
 
 def support():
     n3,n7=main[0],db['弯筋'][0]
     eq(n7['up'],0,'N7 顶部弯折点应在支座中心')
-    r=10.5*cfg.dh
+    r=10.5*cfg.d7
     offset=r*(1-1/sqrt(2))
     tip=n3['low']-(bottom-2*cfg.do-n3['ytop'])-10.5*cfg.d*(sqrt(2)-1)-10*cfg.d
     eq(n3['start'],tip,'N3 端头里程')
     eq(n3['ytop'],cfg.top+(cfg.od9+cfg.do)/2,'N3 上直段高度')
-    eq(n7['ytop'],cfg.aux_top,'N7 上直段高度')
-    axis=end_distance((tip,n3['ytop']),(-r*(sqrt(2)-1),cfg.aux_top+r),r,
-                      (offset,cfg.aux_top+offset),(n7['low']-offset,n7['y']-offset))
-    radii=(cfg.do+cfg.od_aux)/2
+    eq(n7['ytop'],cfg.top7,'N7 上直段高度')
+    axis=end_distance((tip,n3['ytop']),(-r*(sqrt(2)-1),cfg.top7+r),r,
+                      (offset,cfg.top7+offset),(n7['low']-offset,n7['y']-offset))
+    radii=(cfg.do+cfg.od7)/2
     detail=db['保护层与净距']
     eq(detail['end_axis'],axis,'梁端最小轴距')
     eq(detail['end_radii'],radii,'梁端外半径之和')
     eq(detail['end_gap'],axis-radii,'梁端外径包络余量')
     eq(db['自动验算']['end_gap']['value'],axis-radii,'N3 与 N7 判定')
+    eq(cfg.d7,n7["diameter"],"首排斜筋直径")
+    eq(cfg.top7,n7["ytop"],"N7 距顶")
+    eq(n7["y"],bottom-cfg.do-cfg.rise7,"N7 下端与 N2 相对位置")
+    eq(hypot(cfg.z-cfg.z7,cfg.top7-cfg.top),(cfg.od9+cfg.od7)/2,"N7 与 N9 贴靠",ab=.06)
+    eq(hypot(cfg.z-cfg.z7,cfg.rise7),(cfg.do+cfg.od7)/2,"N7 与 N2 贴靠",ab=.10)
+    check(2*cfg.z7-cfg.od7>=40,"N7 横向净距不足")
+    # 分别取 N1、N2 的上端，在 N7 上直段搜索对应的最近投影点。
+    top_end=n7['up']-n7['cut']
+    for radius in (cfg.r1,cfg.r2):
+        axis_u=cfg.endxc-radius
+        check(n7['start']<=axis_u<=top_end and top_end-axis_u>radii,"N7 与竖筋位置需另行复核")
+        g=dist((axis_u,cfg.z,cfg.endtop),(axis_u,cfg.z7,n7['ytop']))-radii
+        eq(g,db['自动验算']['upturn']['value'],"N7 至竖筋端头包络")
+        check(g>=0,"N7 与竖筋端部外径包络重叠")
+    # 独立校验箍筋 135° 弯钩直尾与 N7、N8、N3~N6、N9 的净距及首箍与 N1 竖肢净距。
+    hk0=(-cfg.z+cfg.stR/sqrt(2),cfg.top-cfg.stR/sqrt(2))
+    hk1=(hk0[0]+cfg.hook_tail/sqrt(2),hk0[1]+cfg.hook_tail/sqrt(2))
+    def seg_dist(pt):
+        dx,dy=hk1[0]-hk0[0],hk1[1]-hk0[1]
+        t=max(0.,min(1.,((pt[0]-hk0[0])*dx+(pt[1]-hk0[1])*dy)/(dx*dx+dy*dy)))
+        return dist(pt,(hk0[0]+t*dx,hk0[1]+t*dy))
+    g_hk_n7=seg_dist((-cfg.z7,cfg.top7))-(cfg.dt+cfg.od7)/2
+    g_hk_n8=seg_dist((-cfg.zaux,cfg.aux_top))-(cfg.dt+cfg.od_aux)/2
+    g_hk_main=seg_dist((-cfg.z,cfg.upper_main))-(cfg.dt+cfg.do)/2
+    g_hk_n9=cfg.stR-cfg.dt/2-cfg.od9/2
+    eq(detail['hook_n7'],g_hk_n7,'箍钩与 N7 净距')
+    eq(detail['hook_n8'],g_hk_n8,'箍钩与 N8 净距')
+    eq(detail['hook_min'],min(g_hk_n7,g_hk_n8,g_hk_main,g_hk_n9),'箍钩最小净距')
+    check(detail['hook_min']>=0,'箍筋弯钩与上部钢筋相碰')
+    eq(detail['stirrup_end'],cfg.first-cfg.dt/2,'首箍端面保护层')
+    eq(detail['upturn_tie'],(projection-cfg.first-cfg.dt/2)-(-cfg.endxc+cfg.r1+cfg.do/2),'N1 竖肢与首箍净距')
+    check(detail['upturn_tie']>=0,'N1 竖直段与首道箍筋相碰')
+    # 从端部自由体计算 M(s)，二分求内侧零点，独立于主算显式公式。
+    def Mlift(s):
+        return lift.R*max(s-lift.lift,0)/1000-lift.qk*(s/1000)**2/2
+    zero_s=zero(Mlift,lift.lift,length0/2)
+    eq(lift.zero,zero_s,"起吊弯矩零点")
+    eq(lift.margin,projection+tip-zero_s,"N3 上直段正弯矩区余量")
+    check(Mlift(projection+tip)>0,"N3 端头进入负弯矩区")
+    check(len(db["端部锚固"])==len(db["弯筋"]),"弯筋锚固记录不全")
+    for v,w in zip(db["弯筋"],db["端部锚固"]):
+        check(v["id"]==w["id"],"锚固编号")
+        D=v["diameter"]
+        u=projection+v["start"]
+        t=projection+v["up"]-v["R"]*(sqrt(2)-1)
+        eq(w["tip"],u);eq(w["tangent"],t);eq(w["leg"],t-u);eq(w["Mtip"],Mlift(u))
+        eq(w["margin"],u-zero_s)
+        k=20 if v["id"]=="N7" or Mlift(u)<=0 else 10
+        eq(w["factor"],k);eq(w["required"],k*D)
+        check(t-u+1e-8>=k*D and u>=db["题设与组合"]["cover_min"],"上直段锚固或端面距离不足")
+        check(2*v["R"]-D>=20*D,"弯曲内径不足")
+        if not v["layer"]:check(v["stop"]-v["tang"]+1e-8>=20*D,"下直段锚固不足")
+        eq(w["weld"],5*D);eq(w["overlap"],t-max(u,cfg.first))
+        check(min(w["overlap"],v["straight"])>=5*D,"侧焊布置长度不足")
+    results.append(f'上直段  零点距端 {zero_s:.2f} mm，N3 余量 {lift.margin:.2f} mm，逐排核对端部长度、弯径、焊缝及箍钩净距')
     check(axis>=radii,'N3 与 N7 外径包络重叠')
-    results.append(f'梁端  N3 上端距支座 {tip:.2f} mm，与 N7 最小轴距 {axis:.2f} mm，扣除外半径后余量 {axis-radii:.2f} mm')
+    results.append(f'梁端  N3 上端距支座 {tip:.2f} mm，N7 与 N3、N1/N2、箍钩净余 {axis-radii:.2f}、{detail["upturn_gap"]:.2f}、{g_hk_n7:.2f} mm')
 
 
 def resistance():
@@ -265,11 +320,12 @@ def projection_trace(r,s):
 def shear():
     bds=db['弯筋']
     cs=sorted([(depth/2,'h/2'),(sv.uchange,'变箍')]+[(r['low'],r['id']) for r in bds])
+    check(.6<=sv.xi<=1,"剪力分配比例异常")
     eq(sv.Vprime,V(depth/2));eq(sv.Vcs0,V(depth/2)*sv.xi)
     eq(sv.Vchange,V(sv.uchange));eq(sv.rho,atie/(web*sv.sv2))
     eq(V(sv.usplit),sv.Vcs0);eq(V(sv.ucon),sv.Vlim)
     pct=min(2.5,100*As(2)/(web*height(2)))
-    svmax=.2*(1.1*height(2)/1000/sv.Vcs0)**2*(2+.6*pct)*sqrt(mat.fcu)*atie*mat.fv*web
+    svmax=(.45**2)*(1.1*height(2)/1000/sv.Vcs0)**2*(2+.6*pct)*sqrt(mat.fcu)*atie*mat.fv*web
     eq(sv.svmax,svmax)
     eq(sv.spacing_limit,min(svmax,depth/2,400,atie/(web*.0014)))
     check(0<sv.sv1<sv.sv2<=sv.spacing_limit and sv.uchange>=depth,'配箍分区及间距')
@@ -282,6 +338,7 @@ def shear():
         eq(r['cross'],r['low']-r['y']+depth/2)
         demand=max(0,V(depth/2 if not i else bds[i-1]['low'])-V(depth/2)*sv.xi)
         eq(ss['need'],demand*1000*sqrt(2)/(.75*mat.fs))
+        eq(ss['have'],2*pi*(r['diameter']/2)**2,'斜筋实配面积')
         check(ss['need']<=ss['have'],'斜筋面积不足')
     eq(db['抗剪设计']['Vmax'],.51e-3*sqrt(mat.fcu)*web*height(6))
     eq(db['抗剪设计']['Vlim'],.50e-3*mat.ftd*web*height(6))
@@ -340,6 +397,11 @@ def service():
             ytip=depth-cfg.wing_long
             check(0 < x <= depth-root and x < ht < ytip,'吊点压区或 N9、N13 层位异常')
             eq(neg['h13'],ytip,'N13 距梁底高度')
+            eq(neg['nAs'],mat.Es/mat.Ec*A9,'N9 换算面积')
+            eq(neg['web_clear'],depth-root-x,'吊点压区距翼板根余量')
+            y_plain=zero(lambda y0:concrete(flange,hf0,depth,lambda yy:y0-yy),0,depth)
+            S_plain=concrete(flange,hf0,y_plain,lambda yy:y_plain-yy)
+            eq(neg['Mcr_top'],2*mat.ftk*S_plain/1e6,'吊点顶缘素混凝土开裂弯矩')
             # 从悬臂合力、三角形压应力图独立反算，不依赖 Icr 或弯矩单位换算。
             arm=ht-x/3
             eq(neg['z9'],arm,'吊点内力臂')
@@ -440,7 +502,7 @@ def quantities():
     eq(wing[0]+wing[-1],length0)
     check(cfg.wing_stations==wing,'翼板横筋站位')
     count=[2]*6+[4,4,2,2*(n1+n2)+1,2*len(waist['N11']),len(wing),2*len(cfg.wing_z),4*len(waist['N14'])]
-    ds=[cfg.d]*6+[cfg.dh,cfg.dh,cfg.d9,cfg.dt,cfg.dw,cfg.d12,cfg.d13,cfg.dw]
+    ds=[cfg.d]*6+[cfg.d7,cfg.dh,cfg.d9,cfg.dt,cfg.dw,cfg.d12,cfg.d13,cfg.dw]
     bases={v['id']:v for v in db['弯筋']}
     leg=bottom-cfg.do-3*cfg.d-cfg.top-cfg.od9/2
     length=[span-2*cfg.endxc+2*leg+pi*rr for rr in (3*cfg.d+cfg.do,3*cfg.d)]
@@ -451,9 +513,9 @@ def quantities():
         cut=rr*(sqrt(2)-1)
         b=r['low'];u=r['up'];t=b+cut
         nsides=2 if j<7 else 1
-        net=(cfg.tail if j<7 else 10*cfg.dh)+cut + hypot(b-u,r['y']-r['ytop'])
+        net=(cfg.tail if j<7 else (db["布置选择"]["upper7"] if j==7 else 10*cfg.dh))+cut + hypot(b-u,r['y']-r['ytop'])
         net=(net+rr*pi/2-4*cut)*nsides
-        net+=span-2*b if j<7 else 20*cfg.dh+cut
+        net+=span-2*b if j<7 else (db["布置选择"]["lower7"] if j==7 else 20*cfg.dh)+cut
         length.append(net)
         eq(r['length'],net);eq(r['tang'],t)
     straight=length0-2*cfg.first
@@ -499,12 +561,18 @@ def cad_support(bars):
             tip=local(end.end if right else end.start,right)
             eq(tip[0],main[0]['start'],'DXF N3 端头里程')
             eq(tip[1],main[0]['ytop'],'DXF N3 端头距顶')
-            arc,line=list(n7.virtual_entities())[1:3]
+            segs=list(n7.virtual_entities())
+            left=local(segs[0].dxf.start,right)
+            eq(left[0]+projection,db['端部锚固'][0]['tip'],'DXF N7 端面距离')
+            eq(dist(segs[0].dxf.start,segs[0].dxf.end),db['布置选择']['upper7'],'DXF N7 上直段')
+            eq(dist(segs[-1].dxf.start,segs[-1].dxf.end),db['布置选择']['lower7'],'DXF N7 下直段')
+            eq(dist(end.start,end.end),cfg.tail,'DXF N3 上直段')
+            arc,line=segs[1:3]
             center=local(arc.dxf.center,right)
             first=local(line.dxf.start,right)
             last=local(line.dxf.end,right)
-            eq(first[1]-first[0],cfg.aux_top,'DXF N7 上折点')
-            eq(last[1]-last[0],cfg.aux_top,'DXF N7 斜段方向')
+            eq(first[1]-first[0],cfg.top7,'DXF N7 上折点')
+            eq(last[1]-last[0],cfg.top7,'DXF N7 斜段方向')
             axis=end_distance(tip,center,arc.dxf.radius,first,last)
             eq(axis,db['保护层与净距']['end_axis'],'DXF 两端 N3 与 N7 轴距')
     results.append('DXF  纵剖面与骨架左右两端的 N3 端头、N7 弯弧及斜段位置一致')
@@ -541,7 +609,7 @@ def cad(length):
                 arc=(e.dxf.end_angle-e.dxf.start_angle)%360
                 along+=radians(arc)*e.dxf.radius
                 sweep.append(round(arc))
-                eq(e.dxf.radius, {1:cfg.r1,2:cfg.r2,7:10.5*cfg.dh,8:10.5*cfg.dh,10:cfg.stR}.get(idx,10.5*cfg.d))
+                eq(e.dxf.radius, {1:cfg.r1,2:cfg.r2,7:10.5*cfg.d7,8:10.5*cfg.dh,10:cfg.stR}.get(idx,10.5*cfg.d))
         expect=([90,90] if idx<3 else [45]*4 if idx<=6 else [45]*2 if idx<=8
                 else [135,90,90,135] if idx==10 else [])
         check(sweep==expect,f'N{idx} 圆弧角度')
@@ -577,13 +645,13 @@ def check_conclusions(doc, pages):
         12: ('腹板尺寸满足抗剪要求', '间距及配箍率均满足要求'),
         13: ('各排斜筋实配面积均满足要求', '相邻斜段均有搭叠'),
         14: ('抵抗弯矩均不小于相应的设计弯矩',),
-        15: ('斜截面抗弯满足要求', '外缘未相碰'),
+        15: ('斜截面抗弯满足要求', '均无碰撞'),
         16: ('斜截面抗剪满足要求', '不计斜筋时两区仍满足抗剪要求'),
         18: ('正应力均满足限值要求', '腹板主拉应力满足限值要求', '抗剪满足要求')
             if db['控制值']['tie_check'] else ('正应力均满足限值要求', '无需另验箍筋'),
         19: ('跨中裂缝宽度满足限值要求', f"均满足{db['自动验算']['crack']['limit']:.2f}mm的限值要求"),
         21: ('满足限值要求',),
-        23: ('主要验算结论', '不能据此判定耐久性合格', '未验算吊点局部承载力'),
+        23: ('主要验算结论', '不能据此判定耐久性合格', '未验算吊点局部承压与冲切'),
     }
     for page, phrases in statements.items():
         for phrase in phrases:
@@ -717,9 +785,9 @@ def documents():
         14:fmt(Mu0,*[capacity(k) for k in range(2,7)]),
         15:fmt(*[r['reserve'] for r in db['弯点检查']],main[0]['start'],cover['end_axis'],cover['end_gap']),
         16:fmt(sv.Vfloor,sv.dense,*[r['Vu'] for r in db['斜截面']]),
-        17:[f'{lift.qk:.4f}',f'−{abs(lift.Mneg):.6f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}'],
-        18:[*fmt(db['起吊正弯矩'][-1]['sb'],cfg.As9,neg['x']),f"{neg['I']/1e9:.5f}",
-            'N9','N13',f"{neg['h13']:.1f}",*[f"{neg[key]:.4f}" for key in ('sc','ss','sb')],
+        17:[f'{lift.qk:.4f}',f'−{abs(lift.Mneg):.6f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}',f'{lift.zero:.2f}',f'{lift.margin:.2f}'],
+        18:[*fmt(db['起吊正弯矩'][-1]['sb'],cfg.As9,neg['x'],neg['nAs'],neg['Mcr_top']),f"{neg['I']/1e9:.5f}",
+            'N9','N13',f"{neg['h13']:.1f}",f"{depth-root}",*[f"{neg[key]:.4f}" for key in ('sc','ss','sb')],
             f'{lift.tau:.3f}']+([f'{lift.taus:.3f}'] if db['控制值']['tie_check'] else []),
         19:[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}",location+'控制',*fmt(cr['u'])],
         20:fmt(df['Mcr'],df['y'],df['x']),
