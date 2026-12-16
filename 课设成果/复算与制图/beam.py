@@ -5,7 +5,7 @@ u 从左支座指向跨中，y 从梁顶向下，z 从腹板中心横向量。�
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from math import pi, sin, tan, sqrt, isclose, ceil, floor, isfinite
+from math import pi, sin, tan, sqrt, hypot, isclose, ceil, floor, isfinite
 from project import write_data, ROOT, assignment, select, envelope_factor, layer_count
 from design import (CONCRETE, STEEL, OUTER, IMPORTANCE, layout, rule, require,
                     area as Abar, clamp_rho, crack_width, screen, cage, mesh, stirrup_plan)
@@ -156,6 +156,37 @@ class Bend:
 def mainbend(k,low):
     y=h-rise[k-1]
     return Bend(k,k,y,low-(y-upper_main))
+
+# N3 上直段与 N7 上弯弧及相邻斜段。左右两端、两列骨架对称。
+end_radii = (do+od_aux)/2
+
+def end_axis(n3,n7):
+    """上直段向跨中延伸，越过 N7 的投影后，端头至 N7 的轴距单调增加。"""
+    dx = n3.start - (n7.up-n7.cut)
+    dy = n7.ytop+n7.R - n3.ytop
+    require(0 < dy < n7.R, "N3 上直段超出 N7 上弯弧的定位范围")
+    if dx <= dy:  # 最近点在圆弧上，按圆心距扣除弯曲半径
+        planar = hypot(max(0,dx),dy)-n7.R
+    else:  # 最近点转至 45° 斜直段
+        planar = (n3.start-n7.up+n7.ytop-n3.ytop)/sqrt(2)
+    # 立面投影仍相交时，只能计入两筋所在平面的横向间隔。
+    return hypot(z-zaux,max(0,planar))
+
+def end_lower_limit(lo,hi,n7):
+    """在抗弯和裂缝许可范围内，反求 N3 端头避开 N7 外径包络的最小下折里程。"""
+    def clear_at(u):
+        return end_axis(mainbend(3,u),n7) >= end_radii
+    require(lo <= hi and clear_at(hi), "N3 与 N7 梁端外径包络无法避让，请调整布置")
+    if clear_at(lo):
+        return lo
+    for _ in range(56):
+        mid=(lo+hi)/2
+        if clear_at(mid):
+            hi=mid
+        else:
+            lo=mid
+    return hi
+
 def crack(k,u,cover=c,ms=Ms,ml=Ml):
     p=sec[k]
     Ate=2*b*p['ac']
@@ -197,6 +228,8 @@ def arrange():
             # 四分点落在最后一排的斜直段，和 S-01 的截面编号一致。
             lo=max(lo,H/2+probe.cut/sqrt(2))
             hi=min(hi,H/2+probe.D-probe.cut/sqrt(2))
+        if not rows:
+            lo=end_lower_limit(lo,hi,n7)
         station=setout(target,lo,hi,probe.id)
         rows.append(mainbend(k,station))
         limits.append(dict(id=probe.id,lower=lo,upper=hi,crack_limit=crack_limit,target=target,station=station))
@@ -209,6 +242,9 @@ def arrange():
 
 primary,extras,setout_limits=arrange()
 bends=sorted(primary+extras,key=lambda s:s.up)
+clearance['end_axis']=end_axis(primary[0],extras[0])
+clearance['end_radii']=end_radii
+clearance['end_gap']=clearance['end_axis']-end_radii
 def layers(u,physical=False):
     return layer_count(u,primary,physical)
 def resist(u,sections=sec):
@@ -443,6 +479,7 @@ def evaluate():
     test("cover","最外层保护层",min(clearance[j] for j in ('bottom','side','top','flange_bottom','face')),">=",cover_min,"mm")
     test("clear","主筋净距",clearance['net'],">=",clearance['net_min'],"mm")
     test("aux_clear","专设斜筋横向净距",2*zaux-od_aux,">=",rule.clear_min,"mm")
+    test("end_gap","N3 上端与 N7 外径包络余量",clearance['end_gap'],">=",0,"mm")
     test("waist","腹板侧筋面积",clearance['waist'],">=",clearance['side_min'],"mm²")
     test("waist_end","端部侧筋面积",clearance['waist_end'],"<=",clearance['side_max'],"mm²")
     test("extra","翼缘超宽区钢筋面积",clearance['extra'],">=",clearance['required'],"mm²")

@@ -79,6 +79,32 @@ class Recalculation(unittest.TestCase):
                     self.assertLessEqual(row["station"],row["upper"])
                 self.assertTrue(db["自动验算"]["nominal"]["ok"])
 
+    def test_end_clearance_and_crack_control(self):
+        db = self.calculate()
+        main = next(r for r in db["弯筋"] if r["id"] == "N3")
+        self.assertEqual(main["low"], 1740)
+        self.assertAlmostEqual(main["start"], 49.02121266)
+        self.assertAlmostEqual(db["自动验算"]["end_gap"]["value"], 5.01060418)
+        for key in ("crack", "nominal"):
+            self.assertEqual(db["控制值"][key]["u"], main["tang"])
+        # 原位置使上弯弧与端头的外径包络重叠。按整步调整后，最近点仍在圆弧上。
+        self.execute("-c", "import design; design.layout.lower_targets="
+                     "(1720, *design.layout.lower_targets[1:]); import beam; beam.save()")
+        self.execute("verify.py", "--numbers")
+        changed = json.loads(self.data.read_text(encoding="utf-8"))
+        limit = changed["弯点范围"][0]
+        self.assertGreater(limit["lower"], 1720)
+        self.assertEqual(limit["station"], 1730)
+        self.assertAlmostEqual(changed["自动验算"]["end_gap"]["value"], .34329053)
+
+    def test_no_room_for_end_preserves_results(self):
+        self.calculate()
+        before = self.data.read_bytes()
+        # 延长上直段，令避让所需的下折点越过裂缝控制上界。
+        self.execute("-c", "import design; design.rule.top_leg=13; import beam; beam.save()",
+                     expect_error="N3 与 N7 梁端外径包络无法避让")
+        self.assertEqual(before, self.data.read_bytes())
+
     def test_tampered_or_stale_numbers(self):
         result = self.calculate()
         result["钢筋"][0]["kg"] += 1

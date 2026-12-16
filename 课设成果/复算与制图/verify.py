@@ -5,7 +5,7 @@ python3 verify.py            增验 PDF 与 DXF 实体（需 PyMuPDF、ezdxf）
 """
 from collections import Counter
 from itertools import groupby
-from math import ceil, floor, dist, hypot, isclose, pi, radians, sqrt
+from math import ceil, floor, dist, hypot, isclose, pi, radians, sqrt, sin, cos
 from types import SimpleNamespace
 import argparse
 from pathlib import Path
@@ -146,6 +146,51 @@ def automation():
     eq(checks['flex']['value'],capacity(chosen['k']));eq(checks['flex']['limit'],Mu0)
     eq(checks['deflection']['value'],db['挠度']['wq'])
     results.append(f"自动计算  {len(db['试配'])} 组试配、{len(db['弯点范围'])} 个弯点、{len(checks)} 项数值判定及控制截面")
+
+
+def end_distance(tip,center,radius,first,last):
+    """分别在 N7 的 45° 圆弧和有限斜直段上搜索到 N3 端头的最近点。"""
+    x,y=tip
+    cx,cy=center
+    def nearest(point):
+        lo,hi=0.,1.
+        for _ in range(80):
+            left,right=(2*lo+hi)/3,(lo+2*hi)/3
+            if dist(tip,point(left)) <= dist(tip,point(right)):
+                hi=right
+            else:
+                lo=left
+        return dist(tip,point((lo+hi)/2))
+    def arc(t):
+        return cx+radius*sin(t*pi/4),cy-radius*cos(t*pi/4)
+    eq(dist(arc(1),first),0,'N7 弧线与斜段连接')
+    check(x>cx and cy-radius<y<last[1],'梁端两筋相对位置异常')
+    # N3 直段必须从 N7 立面投影的跨中侧起始，否则二者最小投影距离为零。
+    entry=cy-sqrt(radius**2-(x-cx)**2) if x<first[0] else first[1]+x-first[0]
+    check(entry>y,'N3 上直段与 N7 投影相交')
+    diagonal=nearest(lambda t:(first[0]+t*(last[0]-first[0]),first[1]+t*(last[1]-first[1])))
+    return hypot(cfg.z-cfg.zaux,min(nearest(arc),diagonal))
+
+
+def support():
+    n3,n7=main[0],db['弯筋'][0]
+    eq(n7['up'],0,'N7 顶部弯折点应在支座中心')
+    r=10.5*cfg.dh
+    offset=r*(1-1/sqrt(2))
+    tip=n3['low']-(bottom-2*cfg.do-n3['ytop'])-10.5*cfg.d*(sqrt(2)-1)-10*cfg.d
+    eq(n3['start'],tip,'N3 端头里程')
+    eq(n3['ytop'],cfg.top+(cfg.od9+cfg.do)/2,'N3 上直段高度')
+    eq(n7['ytop'],cfg.aux_top,'N7 上直段高度')
+    axis=end_distance((tip,n3['ytop']),(-r*(sqrt(2)-1),cfg.aux_top+r),r,
+                      (offset,cfg.aux_top+offset),(n7['low']-offset,n7['y']-offset))
+    radii=(cfg.do+cfg.od_aux)/2
+    detail=db['保护层与净距']
+    eq(detail['end_axis'],axis,'梁端最小轴距')
+    eq(detail['end_radii'],radii,'梁端外半径之和')
+    eq(detail['end_gap'],axis-radii,'梁端外径包络余量')
+    eq(db['自动验算']['end_gap']['value'],axis-radii,'N3 与 N7 判定')
+    check(axis>=radii,'N3 与 N7 外径包络重叠')
+    results.append(f'梁端  N3 上端距支座 {tip:.2f} mm，与 N7 最小轴距 {axis:.2f} mm，扣除外半径后余量 {axis-radii:.2f} mm')
 
 
 def resistance():
@@ -401,6 +446,31 @@ def quantities():
     return length
 
 
+def cad_support(bars):
+    """检查 DXF 纵剖面和骨架的两端，平移整根钢筋也不能绕过长度校验。"""
+    for level in (-2850,-5450):
+        def local(v,right):
+            return (span-v.x if right else v.x,level-v.y)
+        def row(i):
+            return [q for q in bars[i] if level-depth<q[0][1]<level]
+        check(len(row(3))==1 and len(row(7))==2,'DXF 梁端钢筋数量')
+        mainsegs=list(row(3)[0].virtual_entities())
+        for right,n7 in enumerate(sorted(row(7),key=lambda q:q[0][0])):
+            end=mainsegs[-1 if right else 0].dxf
+            tip=local(end.end if right else end.start,right)
+            eq(tip[0],main[0]['start'],'DXF N3 端头里程')
+            eq(tip[1],main[0]['ytop'],'DXF N3 端头距顶')
+            arc,line=list(n7.virtual_entities())[1:3]
+            center=local(arc.dxf.center,right)
+            first=local(line.dxf.start,right)
+            last=local(line.dxf.end,right)
+            eq(first[1]-first[0],cfg.aux_top,'DXF N7 上折点')
+            eq(last[1]-last[0],cfg.aux_top,'DXF N7 斜段方向')
+            axis=end_distance(tip,center,arc.dxf.radius,first,last)
+            eq(axis,db['保护层与净距']['end_axis'],'DXF 两端 N3 与 N7 轴距')
+    results.append('DXF  纵剖面与骨架左右两端的 N3 端头、N7 弯弧及斜段位置一致')
+
+
 def cad(length):
     import ezdxf
     doc=ezdxf.readfile(OUT/CAD)
@@ -413,12 +483,15 @@ def cad(length):
     eq(props.scale_numerator,props.scale_denominator)
     m=doc.modelspace()
     ids=Counter()
+    end_bars={3:[],7:[]}
     maxerror=0.
     for q in m:
         if not q.has_xdata('TBEAM'): continue
         label,ldata=q.get_xdata('TBEAM')
         idx=int(label.value[1:])
         check(q.dxftype()=='LWPOLYLINE','大样应为可编辑多段线')
+        if idx in end_bars:
+            end_bars[idx].append(q)
         along=0
         sweep=[]
         for e in q.virtual_entities():
@@ -437,6 +510,7 @@ def cad(length):
         eq(ldata.value,along);eq(length[idx-1],along)
         maxerror=max(maxerror,abs(length[idx-1]-along))
     check(set(ids)==set(range(1,15)),'CAD 钢筋编号不全')
+    cad_support(end_bars)
     ties=sorted(e.dxf.start.x for e in m.query('LINE') if e.dxf.layer=='S-TIES')
     check(ties==db['箍筋站位'],'DXF 箍筋站位')
     labels=Counter(t.dxf.text for t in page.query('TEXT'))
@@ -446,7 +520,8 @@ def cad(length):
     check(any(f"{db['数量']['总kg']:.2f} kg" in z for z in labels),'CAD 质量合计')
     for layout in (m,page):
         content=' '.join(t.dxf.text for t in layout.query('TEXT'))
-        for word in (info['student'],info['name'],info['main'],info['tie'],'第 8.2 节'):
+        for word in (info['student'],info['name'],info['main'],info['tie'],'第 8.2 节',
+                     f"N3 上端距支座中心 {main[0]['start']:.2f}"):
             check(word in content,'CAD 题签或说明缺少 '+word)
     mesh=sorted(ent.dxf.center.x for ent in m.query("CIRCLE")
                 if ent.dxf.layer=='S-MESH' and abs(ent.dxf.center.y+2850+cfg.wing_top)<1e-5)
@@ -524,6 +599,8 @@ def documents():
     df=db['挠度']
     cr=db['控制值']['crack']
     nominal=db['控制值']['nominal']
+    location='跨中' if db['控制值']['crack_at_mid'] else next(
+        r['id']+'下切点靠支座侧' for r in main if r['tang']==cr['u'])
     amount=db['数量']
     def contains(text,values,where):
         text=''.join(text.split())
@@ -541,15 +618,15 @@ def documents():
         12:[*fmt(sv.Vmax,sv.Vcs0,sv.svmax),len(db['箍筋站位'])],
         13:[f"{r['low']:.1f}" for r in db['弯筋']]+[f"{db['自动验算']['overlap']['value']:.1f}"],
         14:fmt(Mu0,*[capacity(k) for k in range(2,7)]),
-        15:fmt(*[r['reserve'] for r in db['弯点检查']]),
+        15:fmt(*[r['reserve'] for r in db['弯点检查']],main[0]['start'],cover['end_axis'],cover['end_gap']),
         16:fmt(sv.Vfloor,sv.dense,*[r['Vu'] for r in db['斜截面']]),
         17:[f'{lift.qk:.4f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}'],
         18:[*fmt(db['起吊正弯矩'][-1]['sb']),f"{db['起吊负弯矩']['ss']:.4f}",f'{lift.tau:.3f}']+([f'{lift.taus:.3f}'] if db['控制值']['tie_check'] else []),
-        19:[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}","跨中控制" if db['控制值']['crack_at_mid'] else "最大值位于" ],
+        19:[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}",location+'控制',*fmt(cr['u'])],
         20:fmt(df['Mcr'],df['y'],df['x']),
         21:[f"{df['wq']:.3f}"]+([f"{df['cam']:.3f}",df['adopt'],df['quarter']] if df['need'] else ['无需设预拱度']),
         22:[*fmt(amount['总kg'],*amount['分级质量kg'].values()),f"{amount['混凝土m3']:.5f}"],
-        23:[f"{cr['w']:.5f}",'8.2','8.3',info['grade'],info['concrete']]
+        23:[f"{cr['w']:.5f}",location+'控制','8.2','8.3',info['grade'],info['concrete']]
     }.items():
         contains(read[2][p-1],values,f'计算书 PDF 第 {p} 页')
     contains(read[1][0],[info['grade'],info['concrete'],info['main'],f"序号 {info['group']}"],'评分表')
@@ -563,6 +640,10 @@ def documents():
     for no in (3,4):
         contains(read[no][0],[f"{r['low']:.1f}" if not r['layer'] else f"{r['low']:.0f}"
                               for r in db['弯筋']],'两图弯点里程')
+    for r in main:
+        contains(read[3][0],[f"2{r['id']}{r['up']:.1f}{r['cross']:.1f}{r['low']:.0f}"],'M-01 弯点表')
+        contains(read[4][0],[f"{r['id']}{r['up']:.1f}{r['low']:.0f}{r['oblique']:.1f}{r['straight']:.1f}"],'S-01 弯筋表')
+    contains(read[4][0],[f"N3 上端距支座中心 {main[0]['start']:.2f}"],'S-01 梁端尺寸')
     contains(read[3][0],['第 3.4 节',f'{Mu0:.4f}',*fmt(Mu0,M(half/2),Mu0/geo.mscale,capacity(6)/geo.mscale)],'M-01')
     contains(read[4][0],['第 8.2 节',df['adopt'],df['quarter'],*fmt(amount['总kg']),
                          info['className'],info['teacher'],info['grade'],info['concrete']],'S-01')
@@ -576,6 +657,7 @@ def main_check():
     parser.add_argument("--zip",type=Path,help="额外核对指定压缩包与当前成果目录")
     args=parser.parse_args()
     automation()
+    support()
     resistance()
     shear()
     service()

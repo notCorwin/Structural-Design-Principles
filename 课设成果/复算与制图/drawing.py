@@ -512,7 +512,7 @@ def paper():
 
            f'弯折处设侧焊缝。斜筋与纵筋双面焊 {coef.weld_factor:g}d，纵筋间短焊缝 2.5d，单面加倍。',
            '纵向接长优先闪光对焊，避开高应力区。同段 35d 且不小于 500，受拉接头 ≤50%。',
-           'N1、N2 均伸过支座上弯。左半弯点定位见 05、06，右半对称。禁止浮筋。',
+           f'N1、N2 伸过支座上弯。N3 上端距支座中心 {primary[0].start:.2f}（向跨中）。弯点见 05、06，两端对称。禁止浮筋。',
            f'吊装按距两端 {hoist.lift:g} 的对称吊点验算，达到设计强度后起吊。支点预拱为零。',
            f'题设 {info.concrete}、翼缘端厚 {geo.edge} 等与规范有差异，详计算书第 8.2 节。本图仅供课程设计。']
     for j,t in enumerate(notes):
@@ -634,6 +634,8 @@ def model(doc):
         if idx>=2:
             u=primary[idx-2]
             label(7000,y-910,f'R{u.R:g}   上直 {u.legs:g}   斜直 {u.oblique:.1f}   下直 {u.straight:.1f}',106)
+            if u.no==3:
+                label(7000,y-1160,f'N3 上端距支座中心 {u.start:.2f}（向跨中）。两端对称。',106)
         else:
             label(7000,y-910,f'R{[r1,r2][idx]:g}    竖直 {bar.endleg:g}     底直 {bar.zerox:g}',106)
     for j,i in enumerate(extras):
@@ -906,7 +908,7 @@ def bookfigures():
     S.dy(10,43,121,118,'',2.7)
     S.finish()
 
-    S=new('05-anchor',67,'端部同心弯锚与斜筋焊接')
+    S=new('05-anchor',67,'支座弯锚及 N3、N7 梁端定位')
     # 端部纵向截断放大，竖向省略一段。
     def X(u):return 33+u/6
     def Y(yy):return 7+yy/6 if yy<500 else 60-(h-yy)/6
@@ -918,8 +920,11 @@ def bookfigures():
     S.rect(9,28,26,3.5,0,fill=WHITE)
     for zz in (28,31.5):S.poly([(9,zz),(16,zz),(18,zz-1.2),(20,zz+1),(22,zz),(35,zz)],.24,ST)
     S.poly([(X(xx),Y(yy)) for xx,yy in profile(extras[0])[:26]]+[(X(90),Y(bar.aux_top+90))],.49,CY)
+    n3=primary[0]
+    S.line(X(n3.start),Y(n3.ytop),74,Y(n3.ytop),1.6,DK)
+    S.text(65,27.4,'N3',2.85,'l',DK)
     S.text(49,12,f'N9    {spec(9)}',2.87,'l',BL)
-    S.text(51,26.2,'N7 内侧',2.9,'l',CY)
+    S.text(49,32.7,'N7 内侧',2.9,'l',CY)
     S.text(38,41,f'R{r2:g} / R{r1:g}',2.88,'l')
     S.text(46,49,'N2',2.68,'l')
     S.text(58,56,'N1',2.68,'l')
@@ -932,7 +937,8 @@ def bookfigures():
            f'{r2-endxc:.1f} mm。竖肢上伸至 N9 下缘，并与 N9 连接。',
            'N7 在骨架内侧焊接。上折点在支座中心，',
            f'弧切距 {extras[0].cut:.1f} mm，加直段 {extras[0].legs:g} mm 后，距梁端',
-           f'仍有 {a+extras[0].start:.1f} mm。下端平直 {extras[0].straight:g} mm，焊至 N2。']
+           f'仍有 {a+extras[0].start:.1f} mm。下端平直 {extras[0].straight:g} mm，焊至 N2。',
+           f'N3 上端距支座中心 {n3.start:.2f} mm（向跨中）。']
     for j,t in enumerate(notes):S.text(83,15+j*7.3+(j>=3)*4.1,t,3.06,'l',limit=81)
     S.finish()
 

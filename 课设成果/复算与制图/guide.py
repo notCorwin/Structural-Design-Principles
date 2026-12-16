@@ -21,6 +21,10 @@ def guide(data):
     mass = amount["分级质量kg"]
     crack = checks["crack"]["value"]
     nominal = checks["nominal"]["value"]
+    n3 = next(r for r in data["弯筋"] if r["id"] == "N3")
+    ctrl = data["控制值"]
+    location = "跨中" if ctrl["crack_at_mid"] else next(
+        r["id"] + " 下切点靠支座侧" for r in data["弯筋"] if r["layer"] and r["tang"] == ctrl["crack"]["u"])
     width, height = MOMENT_SIZE
     return f"""# {p.title}
 
@@ -50,10 +54,11 @@ def guide(data):
 | --- | --- | --- |
 | 跨中基本、频遇、准永久弯矩 | {m.Md:.2f}、{m.Ms:.2f}、{m.Ml:.2f} kN·m | 01 |
 | 纵筋 | 跨中 {columns*mid['k']}Φ{bar.d:g}，支座 {columns*end['k']}Φ{bar.d:g}。N3～N6 各 2Φ{bar.d:g} 弯起，N9 为 2Φ{bar.d9:g} 架立筋 | 02～03、05 |
+| 梁端定位 | 自支座中心向跨中量，N3 上端 {n3['start']:.2f} mm，上折点 {n3['up']:.1f} mm，梁轴交点 {n3['cross']:.1f} mm，下折点 {n3['low']:g} mm。与 N7 的外径包络余量 {checks['end_gap']['value']:.2f} mm | 05～07 |
 | 抗弯 | 跨中 {mid['Mu']:.2f} kN·m。仅计完整水平主筋时，下切点最小余量 {strength:.2f} kN·m | 06～07 |
 | 抗剪 | {p.tie} 双肢 φ{bar.dt:g}，端部 {sv.sv1:g} mm，一般区 {sv.sv2:g} mm，共 {len(data['箍筋站位'])} 道。N7、N8 每端各 2Φ{bar.dh:g} | 04～05、08 |
 | 吊装 | 上缘压应力 {stress['sc']:.2f} MPa，最低排拉应力 {stress['sb']:.2f} MPa，吊点 N9 拉应力 {neg['ss']:.4f} MPa | 09～10 |
-| 最大裂缝宽度 | 按主筋外径量取为 {crack:.5f} mm，按公称直径量取为 {nominal:.5f} mm | 11 |
+| 最大裂缝宽度 | {location}控制，距支座 {ctrl['crack']['u']:.2f} mm。按外径、公称直径量取保护层时分别为 {crack:.5f} mm、{nominal:.5f} mm | 11 |
 | 挠度与上拱 | 活载长期挠度 {df['wq']:.2f} mm，限值 {df['limit']:.2f} mm。跨中上拱 {df['adopt']:.1f} mm，四分点 {df['quarter']:.1f} mm | 12～13 |
 | 净量 | {p.main} 为 {mass[p.main]:.2f} kg，{p.tie} 为 {mass[p.tie]:.2f} kg，合计 {amount['总kg']:.2f} kg。{p.concrete} 为 {amount['混凝土m3']:.5f} m³ | 14 |
 
@@ -66,7 +71,7 @@ def guide(data):
 在本机双击 [一键复算.command](<复算与制图/{LAUNCH}>)。程序会重新试配纵筋，确定弯点、箍距及道数，计算内力、抗力、应力、裂缝、挠度和材料量。当前题设共有 {len(checks)} 项数值判定，使用未舍入的计算值。整套 PDF、插图、DXF、说明和压缩包经核对后一起更新。若重算或校核失败，原有正式成果保留。
 
 - **题设**　课程目录中的 AGENTS.md 提供个人分配条件，《{TASK.removesuffix('.md')}》表 1、表 2 提供截面和荷载。[project.py](<复算与制图/project.py>) 先按组号取荷载，再按跨径取截面。单独解压且两份原件均不在时，使用[{SNAPSHOT}](<复算与制图/{SNAPSHOT}>)。只缺一份时停止。
-- **设计选择**　[design.py](<复算与制图/design.py>) 集中保存材料参数、系数、候选钢筋、箍距和优先放样位置。[beam.py](<复算与制图/beam.py>) 在本题两列、两排通长筋及四排弯起筋的方案内求解。按抗弯、裂缝和搭叠条件求弯点范围。优先沿用原放样位置，超出范围时自动调整，未指定位置时按可行区间中点取整，无解则停止。其他分组或骨架需另行设计。
+- **设计选择**　[design.py](<复算与制图/design.py>) 集中保存材料参数、系数、候选钢筋、箍距和优先放样位置。[beam.py](<复算与制图/beam.py>) 在本题两列、两排通长筋及四排弯起筋的方案内求解。按抗弯、裂缝、搭叠及 N3 上端与 N7 的外径包络避让条件求弯点范围。优先沿用原放样位置，超出范围时自动调整，未指定位置时按可行区间中点取整，无解则停止。其他分组或骨架需另行设计。
 - **结果**　[{DATA}](<复算与制图/{DATA}>) 由程序生成，含试配、弯点范围、各项实算值及限值。改动题设后重新运行一键复算即可。请勿手改计算结果、图纸标注或汇总表。
 
 在[复算与制图](<复算与制图/>) 目录也可直接运行命令。

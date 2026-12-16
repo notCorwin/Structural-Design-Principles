@@ -268,8 +268,8 @@ $ s_1=u_k-B_k >= h_(0k)/2, quad u_(k-1)-C_k >= 0。 $
  ("编号","不需要点","充分利用点","下折点 B",[$s_1$],[$h_0/2$],"轴交点外移"),
  ..bc.enumerate().map(p=>{let r=p.at(1);let i=main.at(p.at(0));
  (r.id,fmt(r.un),if r.uf==none {"—"}else{fmt(r.uf)},fmt(i.low,n:1),if r.uf==none {"—"}else{fmt(r.s1)},fmt(r.half,n:1),fmt(r.outside))})
-),al:(center,right,right,right,right,right,right),pad:6pt)
-N3 的 $s_1=#f(bc.first().uf,2)-#f(n3.low,0)=#f(bc.first().s1,2) #cmp(bc.first().s1,bc.first().half) #f(bc.first().half,1)$ mm。N6 无充分利用点，取跨中作参照，$#f(geo.H,0)-#f(n6.low,0)=#f(bc.last().s1,0) #cmp(bc.last().s1,bc.last().half) #f(bc.last().half,1)$ mm。
+),al:(center,right,right,right,right,right,right),pad:5.2pt)
+N3 的 $s_1=#f(bc.first().uf,2)-#f(n3.low,0)=#f(bc.first().s1,2) #cmp(bc.first().s1,bc.first().half) #f(bc.first().half,1)$ mm。N6 距跨中 $#f(bc.last().s1,0) #cmp(bc.last().s1,bc.last().half) #f(bc.last().half,1)$ mm。
 
 #sub("2　下切点抗弯复核")
 
@@ -279,7 +279,7 @@ N3 的 $s_1=#f(bc.first().uf,2)-#f(n3.low,0)=#f(bc.first().s1,2) #cmp(bc.first()
  ("编号","切点 T","扣圆弧后净余¹","前一级抗力","M(T)","抗弯余量"),
  ..bc.enumerate().map(p=>{let r=p.at(1);let i=main.at(p.at(0));
  (r.id,fmt(i.tang),fmt(r.arc_clear),fmt(r.before),fmt(r.applied),fmt(r.reserve))})
-),al:(center,right,right,right,right,right),pad:5.5pt)
+),al:(center,right,right,right,right,right),pad:5.2pt)
 #mini[¹ 净余为充分利用点至切点的距离减半个有效高度。N6 以跨中作参照。]
 #let weakest=ctrl.weakest
 
@@ -287,8 +287,18 @@ N3 的 $s_1=#f(bc.first().uf,2)-#f(n3.low,0)=#f(bc.first().s1,2) #cmp(bc.first()
 
 #sub("3　支座锚固及焊接")
 
-#art("05-anchor","图 6　支座弯锚与首排斜筋（mm）",w:76%)
+#art("05-anchor","图 6　支座弯锚及 N3、N7 梁端定位（mm）",w:76%)
 通长筋 $#(scheme.columns*support.k)/#pick.chosen.bars #cmp(checks.through.value,checks.through.limit) 1/#int(1/coef.through_fraction)$，最小内弯直径 $2 times #f(bar.r2,0)-#f(bar.d,0)=#f(ctrl.inner,0)d$。端面保护层 $#f(geo.a,0)-#f(bar.r1 - bar.endxc,1)-#f(bar.do/2,1)=#f(detail.face,1)$ mm。N7、N8 上端焊至 N9，下端分别焊至 N2、N5。双面焊长 $#coef.weld_factor d$。
+
+N3 上端距支座中心 $#f(n3.up,1)-#fmt(n3.cut)-#f(n3.legs,0)=#fmt(n3.start)$ mm。与 N7 的最小轴距及外径余量为
+#let dx=n3.start - n7.up + n7.cut
+#let dy=n7.ytop + n7.R - n3.ytop
+#let plane=if dx>dy {
+  $(#fmt(n3.start - n7.up)+#f(n7.ytop,1)-#f(n3.ytop,1))^2/2$
+}else{
+  $(sqrt(#fmt(dx)^2+#f(dy,1)^2)-#f(n7.R,0))^2$
+}
+$ D=sqrt((#f(bar.z,0)-#f(bar.zaux,0))^2+#plane)=#fmt(detail.end_axis) " mm", quad s=D-(#f(bar.do,1)+#f(bar.od_aux,1))/2=#fmt(checks.end_gap.value) " mm"。 $
 
 #pagebreak()
 #head("3.5　斜截面抗剪复核")
@@ -414,7 +424,8 @@ $ W_(c r)=#f(load.C2,5) times #f(crack.sig,3)/#f(mat.Es,0) times (#f(load.cover,
  ..W.map(r=>(steel-spec(scheme.columns*r.k),fmt(r.u),fmt(r.ms),fmt(r.Ate,n:0),fmt(r.rho,n:4),fmt(r.sig),fmt(r.w,n:5),fmt(r.nom,n:5)))
 ),pad:5.1pt,sz:8.85pt,al:(center,right,right,right,right,right,right,right),accent-row:1 + W.position(r=>r.u==ctrl.crack.u))
 #mini[表中 ρ 为限幅前数值。末列按公称直径取保护层 $c=#f(bar.a1,0)-#f(bar.d,0)/2=#f(load.nominal,0)$ mm。]
-#note[#if ctrl.crack_at_mid [跨中控制。]else [最大值位于 $u=#fmt(ctrl.crack.u)$ mm。]按主筋外径和公称直径计算的最大值分别为 #f(checks.crack.value,5)、#f(checks.nominal.value,5) mm，均不超过 #f(coef.crack_max,2) mm。]
+#let crack-pos=if ctrl.crack_at_mid {"跨中"}else{main.find(i=>i.tang==ctrl.crack.u).id+" 下切点靠支座侧"}
+#note[#crack-pos 控制（$u=#fmt(ctrl.crack.u)$ mm）。按外径、公称直径量取保护层，最大裂缝宽度分别为 #f(checks.crack.value,5)、#f(checks.nominal.value,5) mm，均不超过 #f(coef.crack_max,2) mm。]
 
 #pagebreak()
 #head("6.1　挠度计算的截面特性")
@@ -519,7 +530,7 @@ $ V_c=[#f(geo.b/1000,2) times #f(geo.h/1000,2)+2 times #f((geo.bi - geo.b)/2000,
 
 #sub("8.1　设计总结")
 
-本梁采用#stack #full，保留 #through 通过支座。#if test!=none [试配 #steel-spec(test.bars,d:test.d) 时，抗弯承载力已达到 #f(test.Mu,2) kN·m，但裂缝宽度为 #f(test.w,4) mm，超过限值。改用 #full 后，裂缝宽度降至 #f(checks.crack.value,5) mm。]else[本方案跨中抗弯承载力为 #fmt(middle.Mu) kN·m，最大裂缝宽度为 #f(checks.crack.value,5) mm。]
+本梁采用#stack #full，保留 #through 通过支座。#if test!=none [试配 #steel-spec(test.bars,d:test.d) 时，抗弯承载力已达到 #f(test.Mu,2) kN·m，但跨中裂缝宽度为 #f(test.w,4) mm，超过限值。]else[本方案跨中抗弯承载力为 #fmt(middle.Mu) kN·m。]采用 #full 后，#crack-pos 控制，最大裂缝宽度为 #f(checks.crack.value,5) mm（按外径量取保护层）。
 
 #if gap>0 [N5 与 N6 之间有 #f(gap,1) mm 空段，增设 N8 后各排均有搭叠。]else[各排相邻斜段的最小搭叠量为 #f(checks.overlap.value,1) mm。]
 

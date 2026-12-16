@@ -37,7 +37,7 @@ layout = SimpleNamespace(
     hook_radius_factor=2.5, hook_tail_factor=7, corner_offset=12., end_extension=500.,
     general_pitches=(150, 125, 100, 75), dense_pitches=(100, 75, 50),
     # 原稿弯点仅作可行域内的放样偏好。任一项改为 None，自动按可行区间中点放样。
-    lower_targets=(1720, 2760, 3800, 5550), aux_upper=3300, setout_step=10,
+    lower_targets=(1740, 2760, 3800, 5550), aux_upper=3300, setout_step=10,
     xscale=25, mscale=20,
 )
 
