@@ -66,6 +66,23 @@ class Recalculation(unittest.TestCase):
         self.assertGreater(len(higher["箍筋站位"]),len(lower["箍筋站位"]))
         self.assertGreater(higher["数量"]["总kg"],lower["数量"]["总kg"])
 
+    def test_lift_overhang_and_top_layers(self):
+        base = self.calculate()
+        neg = base["起吊负弯矩"]
+        self.assertAlmostEqual(neg["M"], -1.317888)
+        self.assertAlmostEqual(neg["sc"], .0364537094)
+        self.assertAlmostEqual(neg["ss"], .9998091344)  # N9
+        self.assertAlmostEqual(neg["sb"], 1.0214705304)  # N13，同曲率
+        self.assertEqual(base["自动验算"]["steel"]["value"], base["起吊正弯矩"][-1]["sb"])
+        # 仅改变吊点至梁端的距离，截面参数不变，弯矩和应力按悬臂长度平方变化。
+        self.execute("-c", "import design; design.layout.lift=500.; import beam; beam.save()")
+        self.execute("verify.py", "--numbers")
+        changed = json.loads(self.data.read_text(encoding="utf-8"))["起吊负弯矩"]
+        for key in ("x", "I", "z9", "h13"):
+            self.assertEqual(changed[key], neg[key])
+        for key in ("M", "sc", "ss", "sb"):
+            self.assertAlmostEqual(changed[key] / neg[key], (500/400)**2)
+
     def test_optional_and_out_of_range_positions(self):
         for first in (None, 1000000):
             with self.subTest(first=first):

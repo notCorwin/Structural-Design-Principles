@@ -333,7 +333,8 @@ $ =#f(inc.Vcs,2) " kN", quad V_(s b)=#f(coef.shear_bar,2) times 10^(-3) times #f
 
 #sub("1　吊装荷载")
 
-按例 9-1 假定两吊点距梁端各 #f(hoist.lift,0) mm，起吊时达到 #info.concrete 设计取值。仅计预制梁自重，重度取 #f(hoist.gs,0) kN/m³，动力系数取 #f(hoist.dyn,1)。
+#let e=hoist.lift/1000
+参照例 9-1，假定两吊点各距梁端 $e=#f(hoist.lift,0)$ mm，起吊时混凝土已达到 #info.concrete 设计强度。仅计预制梁自重，按 #link(code2+"#page=26")[JTG D60—2015 第 4.1.10 条及表 4.2.1] 取动力系数 #f(hoist.dyn,1)、重度 #f(hoist.gs,0) kN/m³。
 $ A=#f(geo.b/1000,2) times #f(geo.h/1000,2)+(#f(geo.bi/1000,2)-#f(geo.b/1000,2)) times (#f(geo.edge/1000,2)+#f(geo.root/1000,2))/2=#f(geo.A/1e6,3) " m²"。 $
 $ g=#f(hoist.gs,0) times #f(geo.A/1e6,3)=#f(hoist.g,3) " kN/m", quad G_1=#f(hoist.g,3) times #f(geo.L0/1000,2)=#f(hoist.weight,3) " kN"。 $
 $ q=#f(hoist.dyn,1)g=#f(hoist.qk,4) " kN/m", quad R=q L_0/2=#f(hoist.R,3) " kN"。 $
@@ -341,8 +342,10 @@ $ q=#f(hoist.dyn,1)g=#f(hoist.qk,4) " kN/m", quad R=q L_0/2=#f(hoist.R,3) " kN"�
 
 #sub("2　控制内力")
 
-$ l=#f(geo.L0/1000,2)-2 times #f(hoist.lift/1000,2)=#f(hoist.span,2) " m", quad M_("吊")=-q times #f(hoist.lift/1000,1)^2/2=-#f(calc.abs(hoist.Mneg),3) " kN·m"。 $
+两吊点间距 $l=#f(geo.L0/1000,2)-2 times #f(e,3)=#f(hoist.span,3)$ m。取吊点外侧悬臂为隔离体。吊点反力的力臂为零，悬臂自重合力为 $q e=#f(hoist.qk*e,5)$ kN，作用在悬臂中点。
+$ M_("吊")=-(q e) dot e/2=-(#f(hoist.qk,4) times #f(e,3)) times #f(e/2,3)=#f(hoist.Mneg,6) " kN·m"。 $
 $ M_("中")=q l^2/8+M_("吊")=#f(hoist.Mpos,3) " kN·m", quad V_("吊内")=q l/2=#f(hoist.Vt,3) " kN"。 $
+#mini[按 #link(code1+"#page=78")[JTG 3362—2018 第 7.2.4 条] 验算正应力。计算吊点应力大小时取 $abs(M_("吊"))=#f(calc.abs(hoist.Mneg),6) times 10^6 " N·mm"$。]
 
 #sub("3　跨中开裂换算截面")
 
@@ -361,40 +364,47 @@ $ I_(c r) &= (#f(geo.bf,0) x_0^3-#f(geo.bf - geo.b,0) (x_0-#f(geo.hef,0))^3)/3+#
 
 #pagebreak()
 #head("4.2　施工阶段应力验算")
+#[
+#show math.equation.where(block:true): set block(above:5.8pt,below:5.8pt)
+#set par(leading:7.6pt,spacing:6pt)
 
 #sub("1　跨中上缘及最低排钢筋")
 
-$ sigma_c=(#f(hoist.Mpos,3) times 10^6 times #f(liftmid.x,3))/(#f(liftmid.I/1e10,5) times 10^10)=#f(liftmid.sc,2) " MPa" #cmp(liftmid.sc,checks.concrete.limit) #f(coef.conc_stress,2) f_(c k)=#f(checks.concrete.limit,2) " MPa"。 $
+$ sigma_c=(#f(hoist.Mpos,3) times 10^6 times #f(liftmid.x,3))/(#f(liftmid.I/1e10,5) times 10^10)=#f(liftmid.sc,2) " MPa" #cmp(liftmid.sc,checks.concrete.limit) #f(coef.conc_stress,2) f'_(c k)=#f(checks.concrete.limit,2) " MPa"。 $
 钢筋合力点 $sigma_s=n M(h_0-x_0)/I_(c r)=#f(liftmid.ss,2)$ MPa。最低排距梁顶 #f(ctrl.height,0) mm。
-$ sigma_(s 1)=(#f(mat.n,4) times #f(hoist.Mpos,3) times 10^6 (#f(ctrl.height,0)-#f(liftmid.x,3)))/(#f(liftmid.I/1e10,5) times 10^10)=#f(liftmid.sb,2) " MPa"。 $
-#note[#if liftmid.sb>=liftmid.ss [最低排控制，]else [合力点控制，]$#f(calc.max(liftmid.sb,liftmid.ss),2) #cmp(calc.max(liftmid.sb,liftmid.ss),checks.steel.limit) #f(coef.steel_stress,2) f_(s k)=#f(checks.steel.limit,0)$ MPa。]
+$ sigma_(s 1)=(#f(mat.n,4) times #f(hoist.Mpos,3) times 10^6 (#f(ctrl.height,0)-#f(liftmid.x,3)))/(#f(liftmid.I/1e10,5) times 10^10)=#f(liftmid.sb,2) " MPa" #cmp(liftmid.sb,checks.steel.limit) #f(coef.steel_stress,2) f_(s k)=#f(checks.steel.limit,0) " MPa"。 $
 
 #sub("2　吊点负弯矩区")
 
 #let neg=data.at("起吊负弯矩")
-上部 N9 受拉，$A_s=#f(bar.As9,2)$ mm²，$h_0=#f(ctrl.top_height,1)$ mm。中性轴从梁底量起。
-$ x_0=sqrt(((n A_s)/b)^2+(2 n A_s h_0)/b)-(n A_s)/b=#f(neg.x,2) " mm"。 $
-$ I_(c r)=#f(geo.b,0) x_0^3/3+n A_s dot (#f(ctrl.top_height,1)-x_0)^2 =#f(neg.I/1e9,5) times 10^9 " mm⁴"。 $
-$ sigma_c=(#f(calc.abs(neg.M),6) times 10^6 times #f(neg.x,2))/I_(c r)=#fmt(neg.sc,n:4) " MPa" #cmp(neg.sc,checks.concrete.limit) #f(checks.concrete.limit,2) " MPa"。 $
-$ sigma_s=(#f(mat.n,4) times #f(calc.abs(neg.M),6) times 10^6 (#f(ctrl.top_height,1)-#f(neg.x,2)))/I_(c r)=#fmt(neg.ss,n:4) " MPa" #cmp(neg.ss,checks.steel.limit) #f(checks.steel.limit,0) " MPa"。 $
+翼板受拉，梁底受压，$x_0$ 和 $h_0$ 均从梁底量起。压区取腹板宽 $b=#geo.b$ mm。换算时仅计通长架立筋 N9（#steel-spec(bars.at(8).num,d:bar.d9)），忽略弯起筋、翼板纵筋及其他钢筋的刚度贡献。
+$ A_s=#bars.at(8).num times (pi times #f(bar.d9,0)^2)/4=#f(bar.As9,2) " mm²", quad h_0=#geo.h - #f(bar.top,1)=#f(ctrl.top_height,1) " mm"。 $
+$ (b x_0^2)/2=n A_s (h_0-x_0) quad => quad x_0=sqrt(((n A_s)/b)^2+(2 n A_s h_0)/b)-(n A_s)/b=#f(neg.x,2) " mm"。 $
+$ I_(c r)=(b x_0^3)/3+n A_s (h_0-x_0)^2 =#f(neg.I/1e9,5) times 10^9 " mm⁴"。 $
+$ sigma_c=(abs(M_("吊")) x_0)/I_(c r)=(#f(calc.abs(neg.M),6) times 10^6 times #f(neg.x,2))/I_(c r)=#f(neg.sc,4) " MPa" #cmp(neg.sc,checks.concrete.limit) #f(checks.concrete.limit,2) " MPa"。 $
+$ sigma_("N9")=(n abs(M_("吊")) (h_0-x_0))/I_(c r)=(abs(M_("吊")))/(A_s (h_0-x_0/3))=(#f(calc.abs(neg.M),6) times 10^6)/(#f(bar.As9,2) times #f(neg.z9,2))=#f(neg.ss,4) " MPa" #cmp(neg.ss,checks.steel.limit) #f(checks.steel.limit,0) " MPa"。 $
+翼板纵筋 N13 距顶 #f(bar.wing_long,1) mm，距底 #f(neg.h13,1) mm。按同一曲率估算其拉应力。
+$ sigma_("N13") approx sigma_("N9") dot (#f(neg.h13,1)-x_0)/(#f(ctrl.top_height,1)-x_0)=#f(neg.sb,4) " MPa" #cmp(neg.sb,checks.steel.limit) #f(checks.steel.limit,0) " MPa"。 $
 
 #sub("3　正弯矩区分段复核")
 
 令 $z=(u-#f(hoist.lift - geo.a,0))/1000$ m，取 $M=M_("吊")+q z(l-z)/2$，验算下切点及跨中。
+#v(4pt)
 #cap("各段最不利正弯矩和应力（长度 mm，弯矩 kN·m，应力 MPa）")
 #tab((.8fr,1fr,1fr,.97fr,1.15fr,.89fr,.89fr,1fr),(
  ("主筋","u","M",[$x_0$],"I / 10¹⁰ mm⁴","混凝土","筋合力点","最下层"),
  ..lifts.map(r=>(steel-spec(scheme.columns*r.k),fmt(r.t),fmt(r.M),fmt(r.x),fmt(r.I/1e10,n:4),fmt(r.sc),fmt(r.ss),fmt(r.sb)))
-),pad:5pt,sz:8.8pt,al:(center,right,right,right,right,right,right,right),accent-row:1 + lifts.position(r=>r.sb==calc.max(..lifts.map(i=>i.sb))))
+),pad:4.3pt,sz:8.8pt,al:(center,right,right,right,right,right,right,right),accent-row:1 + lifts.position(r=>r.sb==calc.max(..lifts.map(i=>i.sb))))
 
 #sub("4　腹板主拉应力")
 
 $ z_min = min(h_0-x_0/3)=#f(ctrl.arm.h0,if ctrl.arm.h0==int(ctrl.arm.h0) {0}else{1})-#f(ctrl.arm.x,2)/3=#f(hoist.zmin,2) " mm"。 $
-$ sigma_(t p) <= (#f(hoist.Vt,3) times 10^3)/(#f(geo.b,0) times #f(hoist.zmin,2))=#f(hoist.tau,3) " MPa" #cmp(hoist.tau,mat.ftk) f_(t k)=#f(mat.ftk,2) " MPa"。 $
+$ sigma_(t p) <= (#f(hoist.Vt,3) times 10^3)/(#f(geo.b,0) times #f(hoist.zmin,2))=#f(hoist.tau,3) " MPa" #cmp(hoist.tau,mat.ftk) f'_(t k)=#f(mat.ftk,2) " MPa"。 $
 #if ctrl.tie_check [
- 上界大于 $#f(coef.tau_trigger,2) f_(t k)=#f(hoist.trigger,2)$ MPa，按箍筋承担全部剪应力复核。
+ 上界大于 $#f(coef.tau_trigger,2) f'_(t k)=#f(hoist.trigger,2)$ MPa，按箍筋承担全部剪应力复核。
 $ tau_(s v)=(#f(bar.Asv,2) times #f(coef.steel_stress*mat.fvk,0))/(#f(geo.b,0) times #f(shear.sv2,0))=#f(hoist.taus,3) " MPa" #cmp(hoist.taus,hoist.tau) #f(hoist.tau,3) " MPa"。 $
-]else[上界不超过 $#f(coef.tau_trigger,2) f_(t k)=#f(hoist.trigger,2)$ MPa。]
+]else[上界不超过 $#f(coef.tau_trigger,2) f'_(t k)=#f(hoist.trigger,2)$ MPa。]
+]
 
 #pagebreak()
 #head("5　最大裂缝宽度验算")

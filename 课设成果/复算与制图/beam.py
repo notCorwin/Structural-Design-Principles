@@ -350,9 +350,10 @@ def cracked(Bf,Hf,As,h0,ratio):
     x=xp if xp<=Hf else sqrt(aa**2+bb)-aa
     I=(Bf*x**3-(Bf-b)*max(0,x-Hf)**3)/3+alpha*(h0-x)**2
     return dict(xp=xp,aa=aa,bb=bb,x=x,I=I)
-def stresses(M,cr,h0,hbot,ratio=n):
+def stresses(M,cr,h0,h_outer,ratio=n):
+    # 均自受压边缘量起。ss 为计入换算截面的钢筋合力点应力，sb 为最外层纵筋应力。
     val=abs(M)*1e6/cr['I']
-    return dict(M=M,sc=val*cr['x'],ss=ratio*val*(h0-cr['x']),sb=ratio*val*(hbot-cr['x']))
+    return dict(M=M,sc=val*cr['x'],ss=ratio*val*(h0-cr['x']),sb=ratio*val*(h_outer-cr['x']))
 liftspan=(L0-2*lift)/1000
 over=lift/1000
 qk=g*dyn
@@ -369,10 +370,14 @@ for k,t in zip(levels,[v.tang for v in primary]+[H]):
     cr=cracked(bf,hef,p['As'],p['h0'],n)
     liftrows.append(dict(k=k,t=t,**cr,**stresses(hoistM(t),cr,p['h0'],h-a1)))
 crmid=liftrows[-1]
+# 吊点梁底受压。简化开裂截面仅计通长 N9 的刚度，另按同一曲率估算翼板纵筋 N13。
+require(first < lift and 0 < wing_long < top < h, "请核对吊点处 N9、N13 的范围及层位")
 crneg=cracked(b,0,2*Abar(d9),h-top,n)
-stneg=stresses(Mneg,crneg,h-top,h-top)
+require(crneg['x'] <= h-root, "吊点压区已伸入翼板，不能按腹板宽度计算")
+stneg=stresses(Mneg,crneg,h-top,h-wing_long)
+stneg.update(h13=h-wing_long,z9=h-top-crneg['x']/3)
 # 用三角形压应力时合力深度不超过 x/3（上宽下窄），取全梁保守力臂。
-zmin=min([sec[r['k']]['h0']-r['x']/3 for r in liftrows]+[h-top-crneg['x']/3])
+zmin=min([sec[r['k']]['h0']-r['x']/3 for r in liftrows]+[stneg['z9']])
 tau=Vt*1000/(b*zmin)
 taus=Asv*rule.steel_stress*fvk/(b*sv2)
 

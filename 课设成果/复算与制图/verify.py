@@ -302,13 +302,25 @@ def service():
     react=w*length0/2000
     eq(geo.A,area);eq(lift.qk,w);eq(lift.R,react);eq(lift.Vt,react-w*over)
     pos=db['起吊正弯矩']; neg=db['起吊负弯矩']
+    eq(lift.Mneg,neg['M'],'吊点负弯矩')
+    eq(lift.Mpos,pos[-1]['M'],'起吊跨中弯矩')
     peakstress=0
     arms=[]
     for k,r in enumerate(pos+[neg],2):
         if r is neg:
             ht=depth-cfg.top
-            x,I=transformed(web,0,2*pi*(cfg.d9/2)**2,ht)
-            ytip=ht
+            A9=2*pi*(cfg.d9/2)**2
+            x,I=transformed(web,0,A9,ht)
+            ytip=depth-cfg.wing_long
+            check(0 < x <= depth-root and x < ht < ytip,'吊点压区或 N9、N13 层位异常')
+            eq(neg['h13'],ytip,'N13 距梁底高度')
+            # 从悬臂合力、三角形压应力图独立反算，不依赖 Icr 或弯矩单位换算。
+            arm=ht-x/3
+            eq(neg['z9'],arm,'吊点内力臂')
+            force=w*lift.lift*(lift.lift/2)/arm  # 1 kN/m = 1 N/mm
+            eq(neg['ss']*A9,force,'N9 拉力')
+            eq(neg['sc']*web*x/2,force,'梁底压区合力')
+            eq(neg['sb'],neg['ss']*(ytip-x)/(ht-x),'N13 同曲率估算')
             z=over
         else:
             ht=height(k)
@@ -323,6 +335,7 @@ def service():
         eq(r['sb'],abs(Mt)*1e6*(ytip-x)/I*mat.Es/mat.Ec)
         peakstress=max(peakstress,r['sb'])
         check(r['sc']<.8*mat.fck and r['sb']<.75*mat.fsk,'短暂状态应力')
+    eq(db['自动验算']['steel']['value'],peakstress,'起吊最大拉应力')
     tau=db['起吊主拉']
     eq(tau['zmin'],min(arms))
     eq(tau['tau'],(react-w*over)*1000/(web*min(arms)))
@@ -330,7 +343,7 @@ def service():
     trigger=tau['tau']>.25*mat.ftk
     check(db['控制值']['tie_check']==trigger==('tie_stress' in db['自动验算']),'起吊箍筋触发条件')
     check(tau['tau']<mat.ftk and (not trigger or tau['tau']<=tau['taus']),'中性轴处主拉应力')
-    results.append(f'吊装  积分求开裂截面，6 个控制点。底层钢筋最大 {peakstress:.2f} MPa，吊点 N9 拉应力 {neg["ss"]:.4f} MPa')
+    results.append(f'吊装  6 个截面，最大拉应力 {peakstress:.2f} MPa。吊点内力平衡，N9 为 {neg["ss"]:.4f} MPa，N13 同曲率估算 {neg["sb"]:.4f} MPa')
 
     def cracks(k,u,delta,c):
         af=As(k)
@@ -602,6 +615,7 @@ def documents():
     location='跨中' if db['控制值']['crack_at_mid'] else next(
         r['id']+'下切点靠支座侧' for r in main if r['tang']==cr['u'])
     amount=db['数量']
+    neg=db['起吊负弯矩']
     def contains(text,values,where):
         text=''.join(text.split())
         for v in values:
@@ -620,8 +634,10 @@ def documents():
         14:fmt(Mu0,*[capacity(k) for k in range(2,7)]),
         15:fmt(*[r['reserve'] for r in db['弯点检查']],main[0]['start'],cover['end_axis'],cover['end_gap']),
         16:fmt(sv.Vfloor,sv.dense,*[r['Vu'] for r in db['斜截面']]),
-        17:[f'{lift.qk:.4f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}'],
-        18:[*fmt(db['起吊正弯矩'][-1]['sb']),f"{db['起吊负弯矩']['ss']:.4f}",f'{lift.tau:.3f}']+([f'{lift.taus:.3f}'] if db['控制值']['tie_check'] else []),
+        17:[f'{lift.qk:.4f}',f'−{abs(lift.Mneg):.6f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}'],
+        18:[*fmt(db['起吊正弯矩'][-1]['sb'],cfg.As9,neg['x']),f"{neg['I']/1e9:.5f}",
+            'N9','N13',f"{neg['h13']:.1f}",*[f"{neg[key]:.4f}" for key in ('sc','ss','sb')],
+            f'{lift.tau:.3f}']+([f'{lift.taus:.3f}'] if db['控制值']['tie_check'] else []),
         19:[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}",location+'控制',*fmt(cr['u'])],
         20:fmt(df['Mcr'],df['y'],df['x']),
         21:[f"{df['wq']:.3f}"]+([f"{df['cam']:.3f}",df['adopt'],df['quarter']] if df['need'] else ['无需设预拱度']),
