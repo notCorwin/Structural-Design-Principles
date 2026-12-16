@@ -331,12 +331,21 @@ def documents():
             check(all(len(s)>400 for s in pages[2:]),'正文出现意外空页')
         if no==3:
             check('图幅 500 × 350 mm' in pages[0],'M-01 图幅标注')
+            check('网格 1 mm × 1 mm' in pages[0],'M-01 网格标注')
+            sheet=doc[0]
+            for box in (sheet.mediabox,sheet.cropbox,sheet.trimbox):
+                for actual,expected in zip(box,(0,0,500,350)):
+                    eq(actual*mm,expected,'M-01 纸张边界',ab=.001)
+            check(doc.xref_get_key(doc.pdf_catalog(),'ViewerPreferences/PrintScaling')==('name','/None'),
+                  'M-01 未指定按原尺寸打印')
             objects=doc[0].get_drawings()
             lines={tuple(round(z*mm,3) for z in (*i[1],*i[2]))
                    for o in objects for i in o['items'] if i[0]=='l'}
-            check(all((x,20,x,290) in lines for x in range(10,491)),'M-01 竖向毫米网格')
-            check(all((10,y,490,y) in lines for y in range(20,291)),'M-01 横向毫米网格')
+            # 直接核验网格线的两端，防止只有页面达到尺寸而网格区被缩小。
+            check(all((x,0,x,350) in lines for x in range(501)),'M-01 501 条贯通上下纸边的竖线')
+            check(all((0,y,500,y) in lines for y in range(351)),'M-01 351 条贯通左右纸边的横线')
             check((254,332,354,332) in lines,'M-01 100 mm 校准尺')
+            check((30,108.7,422,108.7) in lines,'M-01 半跨 392 mm')
             check((22.8,30,22.8,90) in lines,'M-01 梁高 60 mm')
             origin_x,origin_y=30,120
             mline=next(o for o in objects if len(o['items'])==980)
@@ -372,7 +381,7 @@ def documents():
     for s in ('1330.3','4535.5','1720','2760','3800','5550'):
         check(s in read[3][0] and s in read[4][0],'两图弯点里程 '+s)
     results.append('PDF  4 份共 36 页，名称、学号、幅面、目录、书签、正文关键值和钢筋表一致')
-    results.append('M-01  图幅 500 × 350 mm，1 mm 网格、100 mm 校准尺及 60 mm 梁高已核对')
+    results.append('M-01  图幅与网格均为 500 × 350 mm，逐格 1 mm。校准尺 100 mm，半跨 392 mm，梁高 60 mm')
     results.append('M-01  逐点检查纸面弯矩包络 980 段和抵抗弯矩 10 段，坐标误差小于 0.001 mm')
 
 if __name__=='__main__':
