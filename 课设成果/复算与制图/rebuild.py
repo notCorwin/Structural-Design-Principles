@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory, NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile, is_zipfile
 
 from guide import guide, audit_record
-from project import (AUDIT, DOCUMENTS, GUIDE, ROOT, SOURCES, TASK, assignment, select,
+from project import (AUDIT, BOOK, DOCUMENTS, GUIDE, ROOT, SOURCES, TASK, assignment, select,
                      check_archive, release_files, read_data)
 
 
@@ -26,12 +26,12 @@ def build(out, archive=None):
         shutil.copy2(ROOT / name, src / name)
     save(src)
     data = read_data(src)
-    (out / GUIDE).write_text(guide(data), encoding="utf-8")
     run(src, sys.executable, "drawing.py")
     fonts = Path.home() / "Library" / "Fonts"
     options = ["--font-path", str(fonts)] if fonts.is_dir() else []
     for template, filename in DOCUMENTS.items():
         run(src, "typst", "compile", *options, template, str(out / filename))
+    (out / GUIDE).write_text(guide(data, out / BOOK), encoding="utf-8")
     run(src, sys.executable, "verify.py")
     if archive:
         archive.parent.mkdir(parents=True, exist_ok=True)
@@ -106,7 +106,7 @@ def update():
         course_dir = target.parent
         if (course_dir / "AGENTS.md").is_file() and (course_dir / TASK).is_file():
             audit_stage = Path(work) / AUDIT
-            audit_stage.write_text(audit_record(staged_data, stage / ROOT.name), encoding="utf-8")
+            audit_stage.write_text(audit_record(staged_data, stage / ROOT.name, stage / BOOK), encoding="utf-8")
             extra[course_dir / AUDIT] = audit_stage
         publish(stage, package, target, archive, extra=extra)
     print("正式成果已更新", target)

@@ -1,11 +1,8 @@
 #import "参数.typ": info, source, geo
 #import "版式.typ": *
-#set text(size:12pt)
-#set par(leading:11pt,spacing:10pt)
-#set enum(spacing:10pt)
 #pagebreak()
 #head("《"+info.subject+"》课程设计 B 任务书") <task>
-#sans(info.title,sz:13.2pt,b:true,color:accent)
+#sans(info.title,sz:13pt,b:true,color:accent)
 #tab((1fr,2.25fr,1fr,2.2fr),(
   ("指导老师",info.teacher,"设计时间","第 "+info.week),
   ("学生专业",info.major,"学生班级",info.cohort.replace("-","—")),
@@ -24,10 +21,8 @@
 #tab((1.28fr,1.25fr,1.25fr,.82fr,.8fr,.7fr,.7fr,.7fr),(
   ([标准跨径],[预制长度],[计算跨径],[$h$],[$b_i$],[$b$],[$h'_1$],[$h'_2$]),
   ..source.sections
-),accent-row:1 + source.sections.position(r=>int(r.first())==geo.standard),pad:7pt)
+),accent-row:1 + source.sections.position(r=>int(r.first())==geo.standard),pad:6pt)
 
-#pagebreak()
-#head("任务书　截面设计参数")
 #minor("2　荷载效应")
 按承载能力极限状态计算时，支点剪力见表 2。跨中截面的最不利布载弯矩值和剪力设计值也见表 2。汽车弯矩分别列入考虑冲击和不考虑冲击的数值。
 
@@ -39,7 +34,7 @@
     ..r.slice(0,4),underline(r.at(4)),..r.slice(5,8),
     r.at(8).join("/").replace("/C","/"),r.at(9).join("/").replace("HRB","")
   ))
-),accent-row:1 + source.groups.position(r=>int(r.first())==info.group),sz:8.55pt,pad:8.4pt)
+),accent-row:1 + source.groups.position(r=>int(r.first())==info.group),sz:8.6pt,pad:6pt)
 #mini[弯矩各栏均为标准值。斜线分隔可选的混凝土和主筋等级。第 8 组恒载小数点照录原文，不用于本题。]
 #minor("表 2 附注")
 + 钢筋均采用焊接骨架。
@@ -48,10 +43,6 @@
 + 汽车跨中弯矩标准值中，加下划线的数值已计冲击，另一数值未计冲击。
 #note[本次选用第 #info.group 组。#info.name，学号 #info.student，结构重要性等级#info.grade，#info.concrete 混凝土，#info.main 主筋，设计使用年限 #info.life 年，环境类别#info.env。]
 
-#pagebreak()
-#set par(leading:13pt,spacing:13pt)
-#set enum(spacing:15pt,tight:false)
-#head("任务书　计算内容及成果要求")
 #sub("二、设计计算内容")
 + 正截面强度设计与验算。
 + 斜截面强度设计与验算。
@@ -76,12 +67,8 @@
 
 #minor("3　独立完成要求")
 必须自己独立完成设计，不得抄袭。一经发现抄袭，按零分处理。
-#v(1fr)
 #note[课件补充要求　评分表需填写学号、姓名、设计题目及参数。设计计算书手写。米格纸上应同时绘出弯起钢筋布置、弯矩包络图和抵抗弯矩图。]
 
-#pagebreak()
-#set par(leading:8.6pt,spacing:8pt)
-#head("任务书　考核、规范与参考资料")
 #sub("四、考核方式与评分标准")
 #cap("表 3　课程目标与分数构成")
 #tab((27mm,21mm,1fr),(
@@ -98,34 +85,35 @@
   ("评价内容","课程目标 1","课程目标 2","课程总评成绩"),
   ("目标分值","60","40","100"),
   ("学生平均得分",[$A_1$],[$A_2$],[$A = A_1 + A_2$]),
-),pad:4.8pt)
+),pad:5.4pt)
 #cap("表 5　各课程目标达成度计算")
 #tab((1.35fr,2.9fr,.95fr,.95fr,.95fr),(
   ("课程目标","考核环节","目标分值","平均得分","达成度"),
   ("课程目标 1","设计计算、计算书及制图表达","60",[$A_1$],[$display(A_1/60)$]),
   ("课程目标 2","梁的配筋施工图","40",[$A_2$],[$display(A_2/40)$]),
   ("总体目标","综合全部环节","100",[$A$],[$display(A/100)$])
-),sz:9pt,pad:6.2pt)
+),sz:9.2pt,pad:6pt)
+#block(breakable:false)[
 #sub("六、设计规范")
 #block[
-  #set text(size:10.15pt)
+  #set text(size:10.4pt)
   《公路钢筋混凝土及预应力混凝土桥涵设计规范》JTG 3362—2018。\
   《公路桥涵设计通用规范》JTG D60—2015。\
   《公路工程技术标准》JTG B01—2014。
 ]
 #sub("七、参考文献")
 #block[
-  #set text(size:10.1pt)
+  #set text(size:10.4pt)
   叶见曙．结构设计原理．北京，人民交通出版社，2021。\
   叶见曙．结构设计计算原理示例．第 1 版．北京，人民交通出版社，2007。\
   黄桥，王永平．桥梁结构设计计算原理示例．第 1 版．北京，人民交通出版社，2007。\
   邵旭东．桥梁工程．第 5 版．北京，人民交通出版社，2019。
 ]
+]
+
 #pagebreak()
-#set par(leading:12.8pt,spacing:13pt)
-#set enum(spacing:13pt,tight:false)
 #head("《"+info.subject+"》课程设计 B 指导书") <guide>
-#sans(info.shortTitle,sz:13.2pt,b:true,color:accent)
+#sans(info.shortTitle,sz:13pt,b:true,color:accent)
 #tab((1fr,2.25fr,1fr,2.2fr),(
   ("指导老师",info.teacher,"设计时间","第 "+info.week),
   ("学生专业",info.major,"学生班级",info.cohort.replace("-","—"))
@@ -145,10 +133,6 @@
 绘制结构施工图及抵抗弯矩图，并按规范要求表达。
 #sub("四、编写计算书")
 按目录、任务书、指导书、设计计算书、设计总结和参考文献的顺序编排。
-
-#pagebreak()
-#set enum(spacing:16pt,tight:false)
-#head("指导书　设计目标与时间安排")
 #sub("五、设计目标和要求")
 围绕毕业设计目标 4.3 和 9.2，完成结构构件设计、优化与分析，主动参与交流，形成符合规范的设计计算成果和图纸。
 #minor("课程目标")
@@ -166,6 +150,5 @@
    ("3","正常使用极限状态验算","应力、裂缝、挠度满足要求","2"),
    ("4","绘制梁的配筋施工图","图纸规范、表达正确，满足施工图深度要求","1"),
    ("5","整理计算书、设计成果并上交","计算书符合撰写规范","1")
-),sz:10.5pt,pad:12pt,al:(center,left,left,center))
-#v(1fr)
-#mini[本稿前置六页按课程任务书和指导书的 Markdown 文本重排，保留题目数据、成果要求与评分依据，部分表述合并。正文从第 1 页开始，页码与前置资料分开。]
+),sz:10pt,pad:8pt,al:(center,left,left,center))
+#mini[本稿前置材料按课程任务书和指导书的 Markdown 文本正常排版，保留题目数据、成果要求与评分依据。正文从第 01 页开始，页码与前置资料分开。]

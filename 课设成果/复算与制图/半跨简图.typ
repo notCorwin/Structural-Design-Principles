@@ -2,7 +2,7 @@
 #import "参数.typ": *
 
 // 纵横用不同缩尺，骨架和弯矩图共用支座起算里程。
-#block(width:100%,height:103mm,above:12pt,below:3pt,breakable:false)[
+#block(width:100%,height:103mm,above:0pt,below:0pt,breakable:false)[
  #{
   let bars=data.at("弯筋")
   let levels=flex

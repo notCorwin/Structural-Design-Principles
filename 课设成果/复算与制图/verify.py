@@ -769,38 +769,80 @@ def cad(length):
     results.append(f'DXF  {sum(ids.values())} 条带编号中心线，含所有 14 种大样。最大净长差 {maxerror:.1e} mm，审计无错误或修复')
     results.append(f'DXF  1∶1 毫米模型、{len(ties)} 道箍筋、A3 1∶1 布局和材料表均已核对')
 
-def check_conclusions(doc, pages):
-    """正文要写出判定。总结表逐项核对比较式、判定及其回链。"""
-    texts = [''.join(text.split()) for text in pages]
+def _roman_ascii(n):
+    out = []
+    for v, sym in ((10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I')):
+        while n >= v:
+            out.append(sym)
+            n -= v
+    return ''.join(out)
+
+
+def split_sections(pages, toc):
+    """按实际 PDF 书签与一级标题切分前置资料与正文各节，不依赖固定页码。"""
+    task_p = next(pg for _, t, pg in toc if '任务书' in t)
+    guide_p = next(pg for _, t, pg in toc if '指导书' in t)
+    body_toc = [(t.split('　', 1)[0], ''.join(t.split()), pg) for _, t, pg in toc if t and t[0].isdigit()]
+    body_p = body_toc[0][2]
+    joined = ''.join(''.join(p.split()) for p in pages[body_p - 1:])
+    sec = {}
+    pos = 0
+    indices = []
+    for key, marker, _ in body_toc:
+        idx = joined.find(marker, pos)
+        check(idx >= 0, f'计算书正文缺少标题 {marker}')
+        indices.append((key, idx))
+        pos = idx + len(marker)
+    for (key, start), (_, end) in zip(indices, indices[1:] + [(None, len(joined))]):
+        sec[key] = joined[start:end]
+    sec['cover'] = ''.join(pages[0].split())
+    sec['task'] = ''.join(''.join(p.split()) for p in pages[task_p - 1:guide_p - 1])
+    sec['guide'] = ''.join(''.join(p.split()) for p in pages[guide_p - 1:body_p - 1])
+    return task_p, guide_p, body_p, body_toc, sec
+
+
+def check_conclusions(doc, pages, body_p, ch8_p, sec):
+    """正文各节要写出判定。总结表逐项核对比较式、判定及其动态回链目标。"""
+    compact_pages = [''.join(text.split()) for text in pages]
     statements = {
-        10: ('满足初算要求',),
-        11: ('主筋横向净距满足要求', '跨中抗弯满足要求', '满足最小配筋率要求', '满足构造要求'),
-        12: ('腹板尺寸满足抗剪要求', '间距及配箍率均满足要求'),
-        13: ('各排斜筋实配面积均满足要求', '相邻斜段均有搭叠'),
-        14: ('抵抗弯矩均不小于相应的设计弯矩',),
-        15: ('斜截面抗弯满足要求', '均无碰撞'),
-        16: ('斜截面抗剪满足要求', '不计斜筋时两区仍满足抗剪要求'),
-        18: ('正应力均满足限值要求', '腹板主拉应力满足限值要求', '抗剪满足要求')
+        '2.1': ('满足初算要求',),
+        '2.2': ('主筋横向净距满足要求', '跨中抗弯满足要求', '满足最小配筋率要求', '满足构造要求'),
+        '3.1': ('腹板尺寸满足抗剪要求', '间距及配箍率均满足要求'),
+        '3.2': ('各排斜筋实配面积均满足要求', '相邻斜段均有搭叠'),
+        '3.3': ('抵抗弯矩均不小于相应的设计弯矩',),
+        '3.4': ('斜截面抗弯满足要求', '均无碰撞'),
+        '3.5': ('斜截面抗剪满足要求', '不计斜筋时两区仍满足抗剪要求'),
+        '4.2': ('正应力均满足限值要求', '腹板主拉应力满足限值要求', '抗剪满足要求')
             if db['控制值']['tie_check'] else ('正应力均满足限值要求', '无需另验箍筋'),
-        19: ('跨中裂缝宽度满足限值要求', f"均满足{db['自动验算']['crack']['limit']:.2f}mm的限值要求"),
-        21: ('满足限值要求',),
-        23: ('主要验算结论', '不能据此判定耐久性合格', '未验算吊点局部承压与冲切'),
+        '5': ('跨中裂缝宽度满足限值要求', f"均满足{db['自动验算']['crack']['limit']:.2f}mm的限值要求"),
+        '6.2': ('满足限值要求',),
+        '8': ('主要验算结论', '不能据此判定耐久性合格', '未验算吊点局部承压与冲切'),
     }
-    for page, phrases in statements.items():
+    for key, phrases in statements.items():
         for phrase in phrases:
-            check(phrase in texts[page-1], f'计算书 PDF 第 {page} 页缺少结论或适用条件 {phrase}')
+            check(phrase in sec[key], f'计算书第 {key} 节缺少结论或适用条件 {phrase}')
+
+    def page_of(marker):
+        matches = [p for p in range(body_p, len(pages) + 1) if marker in compact_pages[p - 1]]
+        check(matches, f'计算书正文未找到目标位置 {marker}')
+        return matches[0]
 
     # 校验打印出的判定，不用取整后的差值推断结论。
-    rows = [('flex', 2, 2, '2.2', 11), ('reserve', 2, 0, '3.4', 15),
-            ('inclined', 2, 0, '3.5', 16), ('concrete', 2, 2, '4.2', 18),
-            ('steel', 2, 0, '4.2', 18), ('tension', 3, 2, '4.2', 18)]
+    rows = [('flex', 2, 2, '2.2', page_of('2跨中抗弯承载力')),
+            ('reserve', 2, 0, '3.4', page_of('2下切点抗弯复核')),
+            ('inclined', 2, 0, '3.5', page_of('2抗剪承载力')),
+            ('concrete', 2, 2, '4.2', page_of('4.2施工阶段应力验算')),
+            ('steel', 2, 0, '4.2', page_of('4.2施工阶段应力验算')),
+            ('tension', 3, 2, '4.2', page_of('4腹板主拉应力'))]
     if db['控制值']['tie_check']:
-        rows.append(('tie_stress', 3, 3, '4.2', 18))
-    rows.extend([('crack', 5, 2, '5.3', 19), ('nominal', 5, 2, '5.3', 19),
-                 ('deflection', 2, 2, '6.2', 21)])
-    targets = [link['page']+1 for link in doc[-1].get_links() if link.get('page', -1) >= 0]
-    check(targets == [row[-1] for row in rows], '主要验算结论的节号跳转错误')
-    summary = texts[-1].split('主要验算结论', 1)[1].split('8.2题设条件说明', 1)[0]
+        rows.append(('tie_stress', 3, 3, '4.2', page_of('4腹板主拉应力')))
+    rows.extend([('crack', 5, 2, '5.3', page_of('5.3分段验算')),
+                 ('nominal', 5, 2, '5.3', page_of('5.3分段验算')),
+                 ('deflection', 2, 2, '6.2', page_of('2跨中长期挠度'))])
+    targets = [link['page'] + 1 for p in range(ch8_p, len(doc) + 1)
+               for link in doc[p - 1].get_links() if link.get('page', -1) >= 0]
+    check(targets == [row[-1] for row in rows], f'主要验算结论的节号跳转错误：实际 {targets}，期望 {[r[-1] for r in rows]}')
+    summary = sec['8'].split('主要验算结论', 1)[1].split('8.2题设条件说明', 1)[0]
     for key, digits, places, section, _ in rows:
         item = db['自动验算'][key]
         value, limit, unit = item['value'], item['limit'], item['unit']
@@ -819,11 +861,15 @@ def documents():
         import fitz
     mm=25.4/72
     read={}
-    sizes={SCORE:(210,297,1),BOOK:(210,297,23),MOMENT:(500,350,1),PLAN:(420,297,1)}
+    book_sec=None
+    sizes={SCORE:(210,297,1),BOOK:(210,297,None),MOMENT:(500,350,1),PLAN:(420,297,1)}
     check({p.name for p in OUT.glob('*.pdf')}==set(sizes),'成果目录需要且仅需要四份正式 PDF')
     for no,(name,(w,h,count)) in enumerate(sizes.items(),1):
         doc=fitz.open(OUT/name)
-        check(len(doc)==count,'页数')
+        if count is not None:
+            check(len(doc)==count,'页数')
+        else:
+            check(len(doc)>=15,'计算书页数异常')
         pages=[]
         for page in doc:
             eq(page.rect.width*mm,w,ab=.001)
@@ -836,13 +882,23 @@ def documents():
             pages.append(s)
         read[no]=pages
         if no==2:
-            expected=['I','II','III','IV','V','VI']+[f'{n:02}' for n in range(1,16)]
+            toc=doc.get_toc()
+            task_p,guide_p,body_p,body_toc,book_sec=split_sections(pages,toc)
+            check(toc[0][1]=='目录' and toc[0][2]==2 and task_p==3 and task_p<guide_p<body_p,'前置资料与书签顺序异常')
+            expected_keys=['1','2.1','2.2','3.1','3.2','3.3','3.4','3.5','4.1','4.2','5','6.1','6.2','7','8']
+            check([k for k,_,_ in body_toc]==expected_keys,'正文一级书签清单不符')
+            toc_pages=[row[2] for row in toc]
+            check(toc_pages==sorted(toc_pages),'书签页码未单调递增')
+            front_n=body_p-task_p
+            body_n=len(pages)-body_p+1
+            expected=[_roman_ascii(i) for i in range(1,front_n+1)]+[f'{n:02}' for n in range(1,body_n+1)]
             check([s.strip().splitlines()[-1] for s in pages[2:]]==expected,'正文编页')
-            check([row[2] for row in doc.get_toc()]==list(range(2,count+1)),'书签页码')
             destinations=[i for i,_ in groupby(link['page']+1 for link in doc[1].get_links())]
-            check(destinations==[3,7]+list(range(9,count+1)),'目录实际跳转目标')
-            check(all(len(s)>400 for s in pages[2:]),'正文出现意外空页')
-            check_conclusions(doc, pages)
+            expected_dest=[i for i,_ in groupby(row[2] for row in toc[1:])]
+            check(destinations==expected_dest,'目录实际跳转目标')
+            check(all(len(s.strip())>150 for s in pages[2:]),'正文出现意外空页')
+            ch8_p=body_toc[-1][2]
+            check_conclusions(doc, pages, body_p, ch8_p, book_sec)
         if no==3:
             check('图幅 500 × 350 mm' in pages[0],'M-01 图幅标注')
             check('网格 1 mm × 1 mm' in pages[0],'M-01 网格标注')
@@ -896,43 +952,43 @@ def documents():
     inc=next(r for r in db['斜截面'] if r['label']=='h/2')
     steps=inc['trace']
     first,last=steps[0],steps[-1]
-    contains(read[2][15],['首轮反算',f"{first['M']:.4f}",f"{first['V']:.4f}",
-                         f"{first['t']:.2f}−{first['C']:.2f}={first['back']:.2f}",
-                         '回代得',f"{last['t']:.2f}−{inc['C']:.2f}={inc['s']:.2f}"],
+    contains(book_sec['3.5'],['首轮反算',f"{first['M']:.4f}",f"{first['V']:.4f}",
+                              f"{first['t']:.2f}−{first['C']:.2f}={first['back']:.2f}",
+                              '回代得',f"{last['t']:.2f}−{inc['C']:.2f}={inc['s']:.2f}"],
              '计算书第 3.5 节')
     for i,row in enumerate(steps,1):
-        if 5<i<=len(steps)-5 and len(steps)>11:
-            continue  # 较长的试算表只印首尾各五行
+        if 6<i<=len(steps)-6 and len(steps)>14:
+            continue  # 较长的试算表只印首尾各六行
         label='解' if row.get('bisected') else str(i)
-        spec=f"{label}{row['t']:.2f}{row['m']:.4f}{row['C']:.2f}{row['back']:.2f}"
-        contains(read[2][15],[spec],'图 7 旁的投影反算表')
-    for p,values in {
-        1:[info['title'],info['teacher'],info['className'],info['major'],info['course']],
-        3:[info['teacher'],info['week'],info['cohort'].replace('-','—'),*raw_geo[1:]],
-        4:[*raw_load[2:8],info['main'],info['concrete'],info['grade'],info['env']],
-        9:[*raw_load[2:8],f'{Mu0:.4f}',*fmt(Mf,Mq)],
-        10:[*fmt(db['初选']['As']),f"{As(6):.3f}",f"{cover['tie_gap']:.1f}",f'{cfg.z-cfg.do/2:.1f}',int(effective)],
-        11:[*fmt(capacity(6),cover['waist'],cover['waist_end']),f"{cover['net']:.1f}"],
-        12:[*fmt(sv.Vmax,sv.svmax),f"{sv.Vcs0:.3f}",len(db['箍筋站位'])],
-        13:[f"{r['low']:.1f}" for r in db['弯筋']]+[f"{db['自动验算']['overlap']['value']:.1f}",f"{cfg.d7_max:.2f}"],
-        14:fmt(Mu0,*[capacity(k) for k in range(2,7)]),
-        15:fmt(*[r['reserve'] for r in db['弯点检查']],main[0]['start'],cover['end_axis'],cover['end_gap']),
-        16:fmt(sv.Vfloor,sv.dense,*[r['Vu'] for r in db['斜截面']]),
-        17:[f'{lift.qk:.4f}',f'−{abs(lift.Mneg):.6f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}',f'{lift.zero:.2f}',f'{lift.margin:.2f}',f'{mat.n:.6f}'],
-        18:[*fmt(db['起吊正弯矩'][-1]['sb'],neg['x'],neg['nAs'],neg['Mcr_top']),f"{cfg.As9:.3f}",f"{neg['I']/1e9:.4f}",
+        spec=f"{label}{row['t']:.2f}{row['M']:.2f}{row['V']:.2f}{row['h0']:.1f}{row['m']:.4f}{row['C']:.2f}{row['back']:.2f}"
+        contains(book_sec['3.5'],[spec],'第 3.5 节投影反算表')
+    for key,values in {
+        'cover':[info['title'],info['teacher'],info['className'],info['major'],info['course']],
+        'task':[info['teacher'],info['week'],info['cohort'].replace('-','—'),*raw_geo[1:],
+                *raw_load[2:8],info['main'],info['concrete'],info['grade'],info['env']],
+        '1':[*raw_load[2:8],f'{Mu0:.4f}',*fmt(Mf,Mq)],
+        '2.1':[*fmt(db['初选']['As']),f"{As(6):.3f}",f"{cover['tie_gap']:.1f}",f'{cfg.z-cfg.do/2:.1f}',int(effective)],
+        '2.2':[*fmt(capacity(6),cover['waist'],cover['waist_end']),f"{cover['net']:.1f}"],
+        '3.1':[*fmt(sv.Vmax,sv.svmax),f"{sv.Vcs0:.3f}",len(db['箍筋站位'])],
+        '3.2':[f"{r['low']:.1f}" for r in db['弯筋']]+[f"{db['自动验算']['overlap']['value']:.1f}",f"{cfg.d7_max:.2f}"],
+        '3.3':fmt(Mu0,*[capacity(k) for k in range(2,7)]),
+        '3.4':fmt(*[r['reserve'] for r in db['弯点检查']],main[0]['start'],cover['end_axis'],cover['end_gap']),
+        '3.5':fmt(sv.Vfloor,sv.dense,*[r['Vu'] for r in db['斜截面']]),
+        '4.1':[f'{lift.qk:.4f}',f'−{abs(lift.Mneg):.6f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}',f'{lift.zero:.2f}',f'{lift.margin:.2f}',f'{mat.n:.6f}'],
+        '4.2':[*fmt(db['起吊正弯矩'][-1]['sb'],neg['x'],neg['nAs'],neg['Mcr_top']),f"{cfg.As9:.3f}",f"{neg['I']/1e9:.4f}",
             'N9','N13',f"{neg['h13']:.1f}",f"{depth-root}",*[f"{neg[key]:.4f}" for key in ('sc','ss','sb')],
             f'{lift.tau:.3f}']+([f'{lift.taus:.3f}'] if db['控制值']['tie_check'] else []),
-        19:[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}",location+'控制',*fmt(cr['u']),f"{cr['sig']:.3f}"],
-        20:[*fmt(df['Mcr'],df['x']),f"{df['y']:.3f}"],
-        21:[f"{df['wq']:.3f}"]+([f"{df['cam']:.3f}",df['adopt'],df['quarter']] if df['need'] else ['无需设预拱度']),
-        22:[*fmt(amount['总kg'],*amount['分级质量kg'].values()),f"{amount['混凝土m3']:.5f}"],
-        23:[f"{cr['w']:.5f}",location+'控制','8.2','8.3',info['grade'],info['concrete']]
+        '5':[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}",location+'控制',*fmt(cr['u']),f"{cr['sig']:.3f}"],
+        '6.1':[*fmt(df['Mcr'],df['x']),f"{df['y']:.3f}"],
+        '6.2':[f"{df['wq']:.3f}"]+([f"{df['cam']:.3f}",df['adopt'],df['quarter']] if df['need'] else ['无需设预拱度']),
+        '7':[*fmt(amount['总kg'],*amount['分级质量kg'].values()),f"{amount['混凝土m3']:.5f}"],
+        '8':[f"{cr['w']:.5f}",location+'控制','8.2','8.3',info['grade'],info['concrete']]
     }.items():
-        contains(read[2][p-1],values,f'计算书 PDF 第 {p} 页')
+        contains(book_sec[key],values,f'计算书第 {key} 节')
     contains(read[1][0],[info['grade'],info['concrete'],info['main'],f"序号 {info['group']}"],'评分表')
     for row in amount['分规格']:
         spec=f"{row['mat']}{row['d']}{row['lm']:.3f}{row['unit']:.6f}{row['kg']:.2f}"
-        contains(read[2][21],[spec],'计算书钢筋规格汇总')
+        contains(book_sec['7'],[spec],'计算书钢筋规格汇总')
     for r in steel:
         row=(f"{r['id']}{r['name']}{r['mat']}{r['d']}{r['num']}"
              f"{r['length']/1000:.3f}{r['lm']:.3f}{r['kg']:.2f}")
@@ -947,7 +1003,7 @@ def documents():
     contains(read[3][0],['第 3.4 节',f'{Mu0:.4f}',*fmt(Mu0,M(half/2),Mu0/geo.mscale,capacity(6)/geo.mscale)],'M-01')
     contains(read[4][0],['第 8.2 节',f"4Φ{cfg.d:g} + 2Φ{cfg.d7:g} 弯弧",'N9、N7',df['adopt'],df['quarter'],*fmt(amount['总kg']),
                          info['className'],info['teacher'],info['grade'],info['concrete']],'S-01')
-    results.append(f'PDF  {len(read)} 份共 {sum(map(len,read.values()))} 页，身份、幅面、目录、书签、各页关键值和钢筋表一致')
+    results.append(f'PDF  {len(read)} 份共 {sum(map(len,read.values()))} 页（计算书 {len(read[2])} 页），身份、幅面、目录、书签、各节关键值和钢筋表一致')
     results.append(f'M-01  图幅与网格均为 500 × 350 mm，逐格 1 mm。校准尺 100 mm，半跨 {half/geo.xscale:g} mm，梁高 {depth/geo.xscale:g} mm')
     results.append(f'M-01  逐点检查纸面弯矩包络 {ceil(half/10)} 段和抵抗弯矩 10 段，坐标误差小于 0.001 mm')
 
@@ -966,10 +1022,10 @@ def main_check():
         wysiwyg_closure()
         cad(length)
         documents()
-        check((OUT/GUIDE).read_text(encoding="utf-8")==guide(db),"使用说明需要重新生成")
+        check((OUT/GUIDE).read_text(encoding="utf-8")==guide(db, OUT/BOOK),"使用说明需要重新生成")
         course_dir = OUT.parent
         if (course_dir / "AGENTS.md").is_file() and (course_dir / TASK).is_file():
-            check((course_dir / AUDIT).read_text(encoding="utf-8") == audit_record(db, ROOT),
+            check((course_dir / AUDIT).read_text(encoding="utf-8") == audit_record(db, ROOT, OUT/BOOK),
                   "课设成果核查记录需要重新生成")
         manifest=set(release_files(OUT).values())
         for folder,pattern in ((ROOT,"*.typ"),(ROOT/"插图","*.pdf"),(OUT,"*.dxf")):

@@ -15,7 +15,9 @@
   header:context {
     let p=here().page()
     if p>1 {
-      let cat=if p==2 {"目录"}else if p<=6 {"课程设计任务书"}else if p<=8 {"课程设计指导书"}else{"设计计算书"}
+      let guide-p=query(<guide>).first().location().page()
+      let body-p=query(<body>).first().location().page()
+      let cat=if p == 2 {"目录"} else if p < guide-p {"课程设计任务书"} else if p < body-p {"课程设计指导书"} else {"设计计算书"}
       set text(font:sf,size:9pt,fill:gray)
       [#info.school　#info.course #h(1fr) #cat]
       v(2.25mm)
@@ -25,55 +27,63 @@
   footer:context {
     let p=here().page()
     if p>1 {
+      let task-p=query(<task>).first().location().page()
+      let body-p=query(<body>).first().location().page()
       set text(font:sf,size:8.8pt,fill:gray)
       line(length:100%,stroke:.5pt+rule)
       v(1.9mm)
       [#info.name　#info.student #h(1fr) #info.title #h(1fr)
-      #if p==2 {[目 录]}else if p<=8 {[#numbering("I",p - 2)]}else {[#if p < 18 {"0"+str(p - 8)}else{str(p - 8)}]}]
+      #if p == 2 {[目 录]} else if p < body-p {[#numbering("I", p - task-p + 1)]} else {
+        let n = p - body-p + 1
+        [#if n < 10 {"0"+str(n)}else{str(n)}]
+      }]
     }
   })
  set text(font:bodyface,lang:"zh",region:"CN",size:11.5pt,fill:ink)
- set par(leading:9.5pt,spacing:9pt,justify:true,linebreaks:"optimized")
- set enum(indent:.1em,body-indent:.6em,spacing:6.6pt)
- set list(indent:.1em,body-indent:.6em,spacing:6.6pt)
+ set par(leading:10.5pt,spacing:10pt,justify:true,linebreaks:"optimized")
+ set enum(indent:.1em,body-indent:.6em,spacing:7.5pt)
+ set list(indent:.1em,body-indent:.6em,spacing:7.5pt)
  show math.equation: set text(font:("STIX Two Math","Source Han Sans"))
- show math.equation.where(block:true): set block(above:7.5pt,below:7.5pt)
- show heading.where(level:1): it => block(above:0pt,below:12pt)[#sans(it.body,sz:17.8pt,b:true)]
- show heading.where(level:2): it => block(above:17pt,below:10pt)[#sans(it.body,sz:12pt,b:true,color:accent)]
- show heading.where(level:3): it => block(above:15pt,below:8pt)[#sans(it.body,sz:10.8pt,b:true)]
+ show math.equation.where(block:true): set block(above:10pt,below:10pt)
+ show math.equation.where(block:true): set par(leading:7.5pt)
+ show heading.where(level:1): it => block(above:24pt,below:12pt,sticky:true)[#sans(it.body,sz:17pt,b:true)]
+ show heading.where(level:2): it => block(above:18pt,below:9.5pt,sticky:true)[#sans(it.body,sz:12.5pt,b:true,color:accent)]
+ show heading.where(level:3): it => block(above:14pt,below:7.5pt,sticky:true)[#sans(it.body,sz:11pt,b:true)]
  body
 }
 #let head(title)=heading(level:1,outlined:true,bookmarked:true,title)
 #let sub(title)=heading(level:2,outlined:false,bookmarked:false,title)
 #let minor(title)=heading(level:3,outlined:false,bookmarked:false,title)
-#let cap(label)=block(width:100%,above:6pt,below:5.5pt)[#align(center,sans(label,sz:9.45pt,color:gray))]
+#let cap(label)=block(width:100%,above:8.5pt,below:5.5pt,sticky:true)[#align(center,sans(label,sz:9.6pt,color:gray))]
 #let art(name,caption,w:100%)={
-  block(width:100%,breakable:false,above:9pt,below:8pt)[
+  block(width:100%,breakable:false,above:12pt,below:12pt)[
     #align(center,image("插图/"+name+".pdf",width:w,alt:caption))
-    #cap(caption)
+    #block(width:100%,above:6pt,below:0pt)[#align(center,sans(caption,sz:9.6pt,color:gray))]
   ]
 }
-#let note(body,hot:false)=block(width:100%,inset:(left:9pt,right:4pt,y:3pt),
-    stroke:(left:1.45pt+if hot {warn}else{accent}),above:9pt,below:7.5pt,breakable:false)[
-  #set par(leading:5.3pt,justify:false)
-  #sans(body,sz:9.9pt,color:if hot {warn}else{accent})
+#let note(body,hot:false)=block(width:100%,inset:(left:10pt,right:6pt,y:5pt),
+    stroke:(left:1.5pt+if hot {warn}else{accent}),above:11pt,below:11pt,breakable:false)[
+  #set par(leading:6.8pt,justify:false)
+  #sans(body,sz:10pt,color:if hot {warn}else{accent})
 ]
-#let mini(body)=block(above:6pt,below:6pt)[
-  #set text(size:9.6pt,fill:gray)
-  #set par(leading:5pt,justify:false)
+#let mini(body)=block(above:7.5pt,below:7.5pt)[
+  #set text(size:9.8pt,fill:gray)
+  #set par(leading:6.5pt,justify:false)
   #body
 ]
-#let tab(cols,rows,sz:9.5pt,pad:5.7pt,al:auto,accent-row:-1,tabhead:true)=block(width:100%,above:7.8pt,below:7.8pt)[
+#let tab(cols,rows,sz:9.6pt,pad:6pt,al:auto,accent-row:-1,tabhead:true)=block(width:100%,above:9.5pt,below:9.5pt,breakable:rows.len() > 8)[
   #set text(font:sf,size:sz,fill:ink)
-  #set par(leading:3.6pt,justify:false)
+  #set par(leading:4.8pt,justify:false)
+  #let styled(i,row) = row.map(cell=>{
+    if (i==0 and tabhead) or i==accent-row {text(weight:"bold",fill:accent)[#cell]}else{[#cell]}
+  })
   #table(columns:cols,
     stroke:(x,y)=>(top:if y==0 {.7pt+accent}else{none},bottom:if y==rows.len()-1 {.65pt+accent}else{.38pt+rule}),
     inset:(x:3pt,y:pad),
     align:(x,y)=> (if y==0 and tabhead {center} else if al==auto {center} else {al.at(x)})+horizon,
     fill:(x,y)=>if (y==0 and tabhead) {pale} else if y==accent-row {rgb("f2f6f8")}else{none},
-    ..rows.enumerate().map(row=>row.at(1).map(cell=>{
-      if (row.at(0)==0 and tabhead) or row.at(0)==accent-row {text(weight:"bold",fill:accent)[#cell]}else{[#cell]}
-    })).flatten()
+    ..(if tabhead {(table.header(..styled(0,rows.first())),)} else {()}),
+    ..rows.enumerate().slice(if tabhead {1} else {0}).map(p=>styled(p.at(0),p.at(1))).flatten()
   )
 ]
 #let row(a,b)=grid(columns:(35mm,1fr),inset:0pt,align:horizon,

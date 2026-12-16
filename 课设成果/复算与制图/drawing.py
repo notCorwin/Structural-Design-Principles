@@ -1034,7 +1034,7 @@ def bookfigures():
     S.circle(129.5,42,1.,.25,RED,WHITE)
     S.finish()
 
-    S=new('07-lifting',44,'对称双吊点、全跨弯矩与端段放大')
+    S=new('07-lifting',48,'对称双吊点、全跨弯矩与端段放大')
     lcurve=data['起吊弯矩曲线']
     n7_anc=data['端部锚固'][0]; n3_anc=next(r for r in data['端部锚固'] if r['id']=='N3')
     # 左图：全跨真比例（x ∈ [6.5, 100.5]）
@@ -1042,37 +1042,37 @@ def bookfigures():
     def XF(s_mm):return bx+s_mm/sc_f
     for j in range(17):
         xx=bx+bw*j/16
-        S.line(xx,5.4,xx,9.8,.14,ST)
-        S.arrow(xx,9.8,90,1.2,ST)
-    S.line(bx,5.4,bx+bw,5.4,.18,ST)
-    S.text(bx+bw/2,2.6,f'q = {hoist.qk:.4f} kN/m',2.85,col=BL,bold=True)
-    S.rect(bx,9.8,bw,2.6,.32,K,FILL)
-    for sx_pos in (hoist.lift,L0-hoist.lift): S.pin(XF(sx_pos),12.4,.75)
-    S.dx(XF(hoist.lift),XF(L0-hoist.lift),19.2,15.4,f'l = {hoist.span*1000:g}（两端各外伸 {hoist.lift:g}）',2.4)
-    yM=24.0; msc=hoist.Mpos/13.8
+        S.line(xx,6.0,xx,10.6,.14,ST)
+        S.arrow(xx,10.6,90,1.25,ST)
+    S.line(bx,6.0,bx+bw,6.0,.18,ST)
+    S.text(bx+bw/2,2.9,f'q = {hoist.qk:.4f} kN/m',2.9,col=BL,bold=True)
+    S.rect(bx,10.6,bw,2.8,.32,K,FILL)
+    for sx_pos in (hoist.lift,L0-hoist.lift): S.pin(XF(sx_pos),13.4,.78)
+    S.dx(XF(hoist.lift),XF(L0-hoist.lift),20.6,16.8,f'l = {hoist.span*1000:g}（两端各外伸 {hoist.lift:g}）',2.45)
+    yM=25.6; msc=hoist.Mpos/15.0
     S.line(bx,yM,bx+bw,yM,.2,MUT)
     full_pts=[(XF(s_mm),yM+mval/msc) for s_mm,mval in lcurve['full']]
     S.poly(full_pts,.48,BL)
-    S.text(bx+bw/2,yM+8.2,f'+{hoist.Mpos:.3f} kN·m',3.0,col=BL,bold=True)
-    S.text(bx,41.6,'全跨真比例弯矩图（正弯矩向下，两端对称）',2.45,'l',MUT)
+    S.text(bx+bw/2,yM+9.0,f'+{hoist.Mpos:.3f} kN·m',3.05,col=BL,bold=True)
+    S.text(bx,45.2,'全跨真比例弯矩图（正弯矩向下，两端对称）',2.5,'l',MUT)
     # 标示右端对称放大区并就近引向右侧插图，避免引线穿过全跨文字与曲线。
-    S.rect(bx+bw-2.6,yM-2.0,3.4,4.2,.22,RED)
-    S.line(bx+bw+.8,yM-2.0,107.5,2.4,.18,RED,(2.0,1.0))
-    S.line(bx+bw+.8,yM+2.2,107.5,41.6,.18,RED,(2.0,1.0))
+    S.rect(bx+bw-2.6,yM-2.2,3.4,4.4,.22,RED)
+    S.line(bx+bw+.8,yM-2.2,107.5,2.8,.18,RED,(2.0,1.0))
+    S.line(bx+bw+.8,yM+2.2,107.5,45.0,.18,RED,(2.0,1.0))
     # 右图：梁端真实放大（s ∈ [0, end_max]）
-    ix,iw,iy,ih=107.5,56.5,2.4,39.2
+    ix,iw,iy,ih=107.5,56.5,2.8,42.2
     S.rect(ix,iy,iw,ih,.26,RED,WHITE)
-    S.text(ix+iw/2,iy+3.0,f'端段放大（s = 0～{lcurve["end_max"]:g} mm）',2.48,col=RED,bold=True)
+    S.text(ix+iw/2,iy+3.2,f'端段放大（s = 0～{lcurve["end_max"]:g} mm）',2.52,col=RED,bold=True)
     ex0,ew=ix+5.5,46.5; emax=lcurve['end_max']
     def XE(s_mm):return ex0+ew*s_mm/emax
-    ey0=26.6; m_neg_peak=abs(hoist.Mneg); esc=10.6/m_neg_peak
+    ey0=28.6; m_neg_peak=abs(hoist.Mneg); esc=11.4/m_neg_peak
     m_pos_clip=.12
     def YE(mval):return ey0+mval*esc
     # 负弯矩受拉区淡红底纹（s ∈ [0, s0]）
     neg_poly=[(XE(0),ey0)]+[(XE(s_mm),YE(mval)) for s_mm,mval in lcurve['end'] if s_mm<=hoist.zero]+[(XE(hoist.zero),ey0)]
     S.poly(neg_poly,0,RED,fill='#F7E6E2',close=True)
     S.line(ex0,ey0,ex0+ew,ey0,.22,MUT)
-    S.line(ex0,iy+5.8,ex0,iy+ih-4.0,.18,MUT)
+    S.line(ex0,iy+6.2,ex0,iy+ih-4.0,.18,MUT)
     # 绘制真实抛物线并在正弯矩区截断引出
     end_pts=[]
     for s1,m1 in lcurve['end']:
@@ -1087,28 +1087,28 @@ def bookfigures():
         prev_pt=(s1,m1)
     S.poly(end_pts,.48,BL)
     if len(end_pts)>=2:
-        S.arrow(end_pts[-1][0],end_pts[-1][1],85,1.4,BL)
+        S.arrow(end_pts[-1][0],end_pts[-1][1],85,1.45,BL)
     # N7 上直段（受拉区）与 N3 端头（受压区）真实里程
-    S.line(XE(n7_anc['tip']),ey0-1.6,XE(n7_anc['tangent']),ey0-1.6,.62,CY)
+    S.line(XE(n7_anc['tip']),ey0-1.7,XE(n7_anc['tangent']),ey0-1.7,.64,CY)
     n7_mid=(n7_anc['tip']+n7_anc['tangent'])/2
-    S.line(XE(n7_mid),ey0-1.6,XE(68),ey0-7.0,.14,CY)
-    S.text(XE(68),ey0-8.6,f'N7 上直 {n7_anc["leg"]:g}',2.12,col=CY,bold=True)
+    S.line(XE(n7_mid),ey0-1.7,XE(68),ey0-7.5,.14,CY)
+    S.text(XE(68),ey0-9.2,f'N7 上直 {n7_anc["leg"]:g}',2.16,col=CY,bold=True)
     S.line(XE(hoist.lift),ey0,XE(hoist.lift),YE(hoist.Mneg),.18,RED,(1.6,.8))
-    S.circle(XE(hoist.lift),YE(hoist.Mneg),.65,.16,RED,RED)
-    S.text(XE(hoist.lift)-1.2,YE(hoist.Mneg)-2.4,f'−{m_neg_peak:.6f}',2.22,'r',RED,bold=True)
-    S.circle(XE(hoist.zero),ey0,.62,.2,DK,WHITE)
-    S.text(XE(hoist.zero)+1.3,ey0-2.8,f's₀={hoist.zero:.2f}',2.08,'l',DK)
-    S.line(XE(n3_anc['tip']),ey0-.9,XE(n3_anc['tip']),ey0+6.6,.2,BL,(1.5,.8))
-    S.circle(XE(n3_anc['tip']),ey0,.62,.18,BL,BL)
-    S.text(XE(n3_anc['tip'])+3.0,ey0+8.3,f'N3 端头 {n3_anc["tip"]:.2f}',2.06,'r',BL,bold=True)
-    S.text(XE(n3_anc['tip'])+3.0,ey0+11.4,f'M = +{n3_anc["Mtip"]:.2f}（受压）',2.02,'r',BL)
+    S.circle(XE(hoist.lift),YE(hoist.Mneg),.66,.16,RED,RED)
+    S.text(XE(hoist.lift)-1.2,YE(hoist.Mneg)-2.6,f'−{m_neg_peak:.6f}',2.26,'r',RED,bold=True)
+    S.circle(XE(hoist.zero),ey0,.64,.2,DK,WHITE)
+    S.text(XE(hoist.zero)+1.3,ey0-3.0,f's₀={hoist.zero:.2f}',2.12,'l',DK)
+    S.line(XE(n3_anc['tip']),ey0-.9,XE(n3_anc['tip']),ey0+7.2,.2,BL,(1.5,.8))
+    S.circle(XE(n3_anc['tip']),ey0,.64,.18,BL,BL)
+    S.text(XE(n3_anc['tip'])+3.0,ey0+9.0,f'N3 端头 {n3_anc["tip"]:.2f}',2.1,'r',BL,bold=True)
+    S.text(XE(n3_anc['tip'])+3.0,ey0+12.3,f'M = +{n3_anc["Mtip"]:.2f}（受压）',2.05,'r',BL)
     S.line(XE(0),ey0-.6,XE(0),ey0+.7,.18,DK)
-    S.text(XE(0)-1.1,ey0+2.5,'0',2.05,'r',MUT)
+    S.text(XE(0)-1.1,ey0+2.6,'0',2.08,'r',MUT)
     for pos,lbl in [(hoist.lift,f'{hoist.lift:g}'),(emax,f'{emax:g}')]:
         S.line(XE(pos),ey0-.6,XE(pos),ey0+.7,.18,DK)
-        S.text(XE(pos),ey0+2.5,lbl,2.05,col=MUT)
-    S.text(ex0+1,iy+7.2,'−（上拉）',2.05,'l',RED)
-    S.text(ex0+1,ey0+7.8,'+（上压）',2.05,'l',BL)
+        S.text(XE(pos),ey0+2.6,lbl,2.08,col=MUT)
+    S.text(ex0+1,iy+7.6,'−（上拉）',2.08,'l',RED)
+    S.text(ex0+1,ey0+8.6,'+（上压）',2.08,'l',BL)
     S.finish()
 
     S=new('08-camber',38,'预拱度放样')
