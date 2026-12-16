@@ -568,6 +568,49 @@ def cad(length):
     results.append(f'DXF  {sum(ids.values())} 条带编号中心线，含所有 14 种大样。最大净长差 {maxerror:.1e} mm，审计无错误或修复')
     results.append(f'DXF  1∶1 毫米模型、{len(ties)} 道箍筋、A3 1∶1 布局和材料表均已核对')
 
+def check_conclusions(doc, pages):
+    """正文要写出判定。总结表逐项核对比较式、判定及其回链。"""
+    texts = [''.join(text.split()) for text in pages]
+    statements = {
+        10: ('满足初算要求',),
+        11: ('主筋横向净距满足要求', '跨中抗弯满足要求', '满足最小配筋率要求', '满足构造要求'),
+        12: ('腹板尺寸满足抗剪要求', '间距及配箍率均满足要求'),
+        13: ('各排斜筋实配面积均满足要求', '相邻斜段均有搭叠'),
+        14: ('抵抗弯矩均不小于相应的设计弯矩',),
+        15: ('斜截面抗弯满足要求', '外缘未相碰'),
+        16: ('斜截面抗剪满足要求', '不计斜筋时两区仍满足抗剪要求'),
+        18: ('正应力均满足限值要求', '腹板主拉应力满足限值要求', '抗剪满足要求')
+            if db['控制值']['tie_check'] else ('正应力均满足限值要求', '无需另验箍筋'),
+        19: ('跨中裂缝宽度满足限值要求', f"均满足{db['自动验算']['crack']['limit']:.2f}mm的限值要求"),
+        21: ('满足限值要求',),
+        23: ('主要验算结论', '不能据此判定耐久性合格', '未验算吊点局部承载力'),
+    }
+    for page, phrases in statements.items():
+        for phrase in phrases:
+            check(phrase in texts[page-1], f'计算书 PDF 第 {page} 页缺少结论或适用条件 {phrase}')
+
+    # 校验打印出的判定，不用取整后的差值推断结论。
+    rows = [('flex', 2, 2, '2.2', 11), ('reserve', 2, 0, '3.4', 15),
+            ('inclined', 2, 0, '3.5', 16), ('concrete', 2, 2, '4.2', 18),
+            ('steel', 2, 0, '4.2', 18), ('tension', 3, 2, '4.2', 18)]
+    if db['控制值']['tie_check']:
+        rows.append(('tie_stress', 3, 3, '4.2', 18))
+    rows.extend([('crack', 5, 2, '5.3', 19), ('nominal', 5, 2, '5.3', 19),
+                 ('deflection', 2, 2, '6.2', 21)])
+    targets = [link['page']+1 for link in doc[-1].get_links() if link.get('page', -1) >= 0]
+    check(targets == [row[-1] for row in rows], '主要验算结论的节号跳转错误')
+    summary = texts[-1].split('主要验算结论', 1)[1].split('8.2题设条件说明', 1)[0]
+    for key, digits, places, section, _ in rows:
+        item = db['自动验算'][key]
+        value, limit, unit = item['value'], item['limit'], item['unit']
+        op = '>' if value > limit else '<' if value < limit else '='
+        bound = f'{limit:.{places}f}{unit}' if limit else '0'
+        expected = f'{value:.{digits}f}{unit}{op}{bound}满足{section}'
+        _, found, summary = summary.partition(expected)
+        check(found, f'设计总结中的{item["name"]}与复算判定不符')
+    results.append(f'计算书结论  正文判定、汇总表 {len(rows)} 项比较及节号跳转均已核对')
+
+
 def documents():
     try:
         import pymupdf as fitz
@@ -598,6 +641,7 @@ def documents():
             destinations=[i for i,_ in groupby(link['page']+1 for link in doc[1].get_links())]
             check(destinations==[3,7]+list(range(9,count+1)),'目录实际跳转目标')
             check(all(len(s)>400 for s in pages[2:]),'正文出现意外空页')
+            check_conclusions(doc, pages)
         if no==3:
             check('图幅 500 × 350 mm' in pages[0],'M-01 图幅标注')
             check('网格 1 mm × 1 mm' in pages[0],'M-01 网格标注')

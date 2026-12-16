@@ -67,7 +67,11 @@
 
 #set text(size:11.5pt)
 #show math.equation.where(block:true): set text(size:11.65pt)
+// 同一条结论涉及多个检查项时，按各项未舍入的验算结果判定。
+#let met(..tests) = if tests.pos().all(t=>t.ok) {"满足"}else{"不满足"}
 #let V=data.at("斜截面")
+#let shear-start = V.sorted(key:r=>r.Vu - r.V).first()
+#let shear-pos = if shear-start.label=="h/2" {[$h/2$ 处起算]}else if shear-start.label=="变箍" {"变箍处起算"}else{shear-start.label+" 下折点起算"}
 #let B=data.at("弯筋")
 #let main=B.filter(r=>r.layer>0)
 #let W=data.at("裂缝")
@@ -91,6 +95,7 @@
 #show math.equation.where(block:true): set par(leading:6pt)
 
 // 分式较多的页只收紧间距，保持公式字号与正文其他页相同。
+#let snug-heading(it) = block(above:11pt,below:7pt)[#sans(it.body,sz:12pt,b:true,color:accent)]
 #let dense(body) = {
   set par(leading:6pt,spacing:5pt)
   show math.equation.where(block:true): set block(above:5pt,below:5pt)
@@ -142,6 +147,7 @@ $ lambda(u) &= 1 - (1 - u/H)^2 = 1 - (1 - u/#f(geo.H,0))^2 \
 
 #pagebreak()
 #head("2.1　正截面设计与纵筋布置")
+#dense[
 
 #sub("1　有效翼缘宽度")
 
@@ -169,8 +175,12 @@ $ A_s &= (n_s pi d^2)/4 = (#pick.chosen.bars times pi times #f(bar.d,0)^2)/4 #re
   a_s &= (sum_(i=1)^#middle.k a_i)/#middle.k = (#(bar.rise.map(v=>f(v,if v==int(v) {0}else{1})).join($+$)))/#middle.k = #q(middle.ac,0,"mm") \
   h_0 &= h - a_s = #geo.h - #f(middle.ac,0) = #q(middle.h0,0,"mm") $
 
+#note[实配 #full 的面积#if middle.As>=trial.As [满足]else[不满足]初算要求。按实际有效高度 $h_0 = #q(middle.h0,0,"mm")$ 复核跨中抗弯承载力。]
+]
+
 #pagebreak()
 #head("2.2　正截面复核与构造钢筋")
+#dense[
 
 #sub("1　保护层与净距")
 
@@ -179,14 +189,16 @@ $ c_"底" &= a_1 - d_"外"/2 - d_(s v) = #f(bar.a1,0) - #f(bar.do,1)/2 - #f(bar.
   c_"侧" &= b/2 - z_"侧" - d_"侧"/2 = #f(geo.b/2,0) - #f(bar.side_z,0) - #f(bar.dw/2,0) = #q(detail.side,0,"mm") #cmp(detail.side,load.cover_min) c_min = #q(load.cover_min,0,"mm") \
   s_n &= 2 z_s - d_"外" = #f(2*bar.z,0) - #f(bar.do,1) = #q(detail.net,1,"mm") #cmp(detail.net,detail.net_min) max(#f(coef.clear_min,0), #f(coef.clear_factor,2) times #f(bar.d,0)) = #q(detail.net_min,0,"mm") $
 
-#sub("2　跨中抗弯承载力")
+梁底和梁侧保护层均不小于暂取的 #q(load.cover_min,0,"mm")，主筋横向净距#pass-text(checks.clear)要求。
+
+#sub("2　跨中抗弯承载力") <flexure>
 
 $ f_(s d) A_s #result(ctrl.force,2,unit:"kN") #cmp(ctrl.force,ctrl.flange_force) f_(c d) b'_f h'_f #result(ctrl.flange_force,2,unit:"kN") $
 $ x &= (f_(s d) A_s)/(f_(c d) b'_f) = (#f(mat.fs,0) times #f(middle.As,3))/(#f(mat.fcd,1) times #f(geo.bf,0)) #result(middle.x,3,unit:"mm") #cmp(middle.x,geo.hef) h'_f = #q(geo.hef,0,"mm") \
   xi &= x/h_0 = #f(middle.x,3)/#f(middle.h0,0) #result(middle.xi,4) #cmp(middle.xi,mat.xi_b) xi_b = #f(mat.xi_b,2) \
   M_u &= f_(s d) A_s (h_0 - x/2) \
       &= #f(mat.fs,0) times #f(middle.As,3) times (#f(middle.h0,0) - #f(middle.x,3)/2) times 10^(-6) #result(middle.Mu,2,unit:"kN·m") $
-#note[$M_u #result(middle.Mu,2,unit:"kN·m") #cmp(middle.Mu,load.Md) M_d #result(load.Md,2,unit:"kN·m")$，跨中抗弯#pass-text(checks.flex)要求。]
+#note[受压区位于翼缘内，$xi #cmp(middle.xi,mat.xi_b) xi_b$。$M_u #result(middle.Mu,2,unit:"kN·m") #cmp(middle.Mu,load.Md) M_d #result(load.Md,2,unit:"kN·m")$，跨中抗弯#met(checks.neutral,checks.depth_ratio,checks.flex)要求。]
 
 #sub("3　最小配筋率")
 
@@ -194,6 +206,8 @@ $ x &= (f_(s d) A_s)/(f_(c d) b'_f) = (#f(mat.fs,0) times #f(middle.As,3))/(#f(m
 $ rho_min &= max(#coef.min_factor f_(t d)/f_(s d), #f(coef.min_pct,2))% = max(#coef.min_factor times #f(mat.ftd,2)/#f(mat.fs,0), #f(coef.min_pct,2))% approx #f(bar.rho_min,4)% \
   rho_"跨中" &= A_s/(b h_0) times 100% = #f(middle.As,2)/(#geo.b times #f(middle.h0,0)) times 100% approx #f(middle.p,4)% #cmp(middle.p,bar.rho_min) rho_min \
   rho_"支点" &= A_s/(b h_0) times 100% = #f(support.As,2)/(#geo.b times #f(support.h0,1)) times 100% approx #f(support.p,4)% #cmp(support.p,bar.rho_min) rho_min $
+
+支点配筋率较小，仍高于 $rho_min$，故跨中和支点均#pass-text(checks.ratio)最小配筋率要求。
 
 #sub("4　腹板与翼板构造")
 
@@ -204,10 +218,12 @@ $ A_"侧" = (#f(coef.side_min,3) tilde.op #f(coef.side_max,3)) b h = (#f(coef.si
 $ h_"内" = h'_1 + (h'_2 - h'_1) (b_i - b'_f)/(b_i - b) = #geo.edge + (#geo.root - #geo.edge) times (#geo.bi - #f(geo.bf,0))/(#geo.bi - #geo.b) #result(detail.inner,2,unit:"mm") $
 $ A_"需" &= #f(coef.wing_min,3) Delta b (h'_1 + h_"内")/2 = #f(coef.wing_min,3) times #f(detail.overwidth,0) times (#geo.edge + #f(detail.inner,2))/2 #result(detail.required,2,unit:"mm²") \
   A_"实" &= (n_"N13" pi d_"N13"^2)/4 = (#detail.outer_count times pi times #f(bar.d13,0)^2)/4 #result(detail.extra,2,unit:"mm²") #cmp(detail.extra,detail.required) A_"需" $
-#mini[翼板仅按构造配筋。题设未给局部轮载及接缝条件。]
+#note[一般段及支点处的腹板侧筋总面积均在规定范围内，翼板超宽区纵筋面积#pass-text(checks.extra)构造要求。题设未给局部轮载及接缝条件，翼板仅按构造配筋。]
+]
 
 #pagebreak()
 #head("3.1　剪力分配与箍筋设计")
+#dense[
 
 #sub("1　截面尺寸及配箍区段")
 
@@ -216,7 +232,7 @@ $ V_max &= #f(coef.shear_size,2) times 10^(-3) sqrt(f_(c u,k)) b h_0 \
        &= #f(coef.shear_size,2) times 10^(-3) times sqrt(#f(mat.fcu,0)) times #geo.b times #f(middle.h0,0) #result(shear.Vmax,2,unit:"kN") #cmp(shear.Vmax,load.V0) V_0 = #q(load.V0,2,"kN") \
   V_"限" &= #f(coef.shear_limit,2) times 10^(-3) f_(t d) b h_0 = #f(coef.shear_limit,2) times 10^(-3) times #f(mat.ftd,2) times #geo.b times #f(middle.h0,0) #result(shear.Vlim,3,unit:"kN") $
 $ V(u_c) = V_"限" quad => quad u_c = H (V_0 - V_"限")/(V_0 - V_c) = #f(geo.H,0) times (#f(load.V0,2) - #f(shear.Vlim,3))/(#f(load.V0,2) - #f(load.Vc,2)) #result(shear.ucon,2,unit:"mm") $
-距跨中 $H - u_c = #f(geo.H,0) - #f(shear.ucon,2) #result(geo.H - shear.ucon,2,unit:"mm")$ 以内可按构造配箍。
+腹板尺寸#pass-text(checks.size)抗剪要求。距跨中 $H - u_c = #f(geo.H,0) - #f(shear.ucon,2) #result(geo.H - shear.ucon,2,unit:"mm")$ 以内可按构造配箍。
 
 #sub("2　距支点半个梁高处的剪力分配")
 
@@ -237,12 +253,19 @@ $ A_(s v) &= (2 pi d_(s v)^2)/4 = (2 times pi times #f(bar.dt,0)^2)/4 #result(ba
 $ rho_(s v) = A_(s v)/(b s_v) times 100% = #f(bar.Asv,3)/(#geo.b times #f(shear.sv2,0)) times 100% approx #f(shear.rho*100,4)% #cmp(shear.rho,coef.sv_min) #f(coef.sv_min*100,2)% $
 $ L_0/2 = #f(bar.first,0) + #shear.n1 times #f(shear.sv1,0) + #shear.n2 times #f(shear.sv2,0) = #q(geo.L0/2,0,"mm"), quad N = 2 times (#shear.n1 + #shear.n2) + 1 = #data.at("箍筋站位").len() thin "道" $
 
+#note[箍筋直径下限为 $max(#q(coef.sv_dmin,0,"mm"), d/4) = #q(checks.tie_d.limit,0,"mm")$。两区箍筋直径、间距及配箍率均#met(checks.tie_d,checks.spacing,checks.ties)要求。]
+]
+
 #pagebreak()
 #head("3.2　弯起钢筋与专设斜筋")
+#dense[
+#show heading.where(level:2): snug-heading
 
 #sub("1　各排面积")
 
-#let first-share = data.at("剪力分配").first()
+#let shares = data.at("剪力分配")
+#let first-share = shares.first()
+#let least-area = shares.sorted(key:r=>r.have - r.need).first()
 首排取 $u_1 = h/2 = #q(first-share.read,0,"mm")$，其余各排取前一排下折点里程。以 #first-share.id 为例，
 $ V_(s b,i) &= max(0, V(u_i) - V'_(c s)) \
   V_(s b,1) &= max(0, #f(shear.Vprime,4) - #f(shear.Vcs0,4)) #result(first-share.V,4,unit:"kN") $
@@ -250,8 +273,10 @@ $ A_(s b,i) &= V_(s b,i)/(#f(coef.shear_bar,2) times 10^(-3) f_(s d) sin 45 degr
   A_(s b,1) &= #f(first-share.V,4)/(#f(coef.shear_bar,2) times 10^(-3) times #f(mat.fs,0) times sin 45 degree) #result(first-share.need,2,unit:"mm²") $
 #tab((.85fr,1.25fr,1.1fr,1.25fr,1fr,1.33fr),(
  ("钢筋",[$u_i$ / mm],[$V_(s b,i)$ / kN],[$A_(s b,i)$ / mm²],"配置","实配 / mm²"),
- ..data.at("剪力分配").map(r=>(r.id,fmt(r.read,n:1),fmt(r.V,n:3),fmt(r.need),steel-spec(2,d:B.find(v=>v.id==r.id).diameter),fmt(r.have)))
+ ..shares.map(r=>(r.id,fmt(r.read,n:1),fmt(r.V,n:3),fmt(r.need),steel-spec(2,d:B.find(v=>v.id==r.id).diameter),fmt(r.have)))
 ),al:(center,right,right,right,center,right),pad:4.15pt)
+
+各排斜筋实配面积均#pass-text(checks.area)要求，#least-area.id 的余量最小，为 #q(checks.area.value,2,"mm²")。专设斜筋两肢的横向净距为 $#q(checks.aux_clear.value,1,"mm") #cmp(checks.aux_clear.value,checks.aux_clear.limit) #q(checks.aux_clear.limit,0,"mm")$，#pass-text(checks.aux_clear)要求。
 
 #sub("2　弯起位置")
 
@@ -266,9 +291,10 @@ $ y_t &= #f(bar.top,1) + #f(bar.od9/2,1) + #f(bar.do/2,1) = #q(n3.ytop,1,"mm"), 
   ("编号",[$y_t$],[$y_b$],[$Delta h$],[$U$],[$C$],[$B$],"搭叠量"),
   ..B.enumerate().map(k=>{let i=k.at(0);let r=k.at(1);
    (r.id,fmt(r.ytop,n:1),fmt(r.y,n:1),fmt(r.D,n:1),fmt(r.up,n:1),fmt(r.cross,n:1),fmt(r.low,n:1),
-   if i==0 {"—"}else{fmt(data.at("剪力分配").at(i).overlap,n:1)})})
+   if i==0 {"—"}else{fmt(shares.at(i).overlap,n:1)})})
 ),pad:4.65pt,al:(center,right,right,right,right,right,right,right))
-#note[搭叠量为前排 $B$ 减本排 $U$。#if gap>0 [N5、N6 间空段为 $U_6 - B_5 = #f(n6.up,1) - #f(main.at(-2).low,0) = #q(gap,1,"mm")$，增设 N8 后]各排最小搭叠量为 #q(checks.overlap.value,1,"mm")。]
+#note[搭叠量为前排 $B$ 减本排 $U$。#if gap>0 [N5、N6 间空段为 $U_6 - B_5 = #f(n6.up,1) - #f(main.at(-2).low,0) = #q(gap,1,"mm")$，增设 N8 后]相邻斜段均有搭叠，最小搭叠量为 #q(checks.overlap.value,1,"mm")。]
+]
 
 #pagebreak()
 #head("3.3　弯矩包络与抵抗弯矩")
@@ -292,10 +318,11 @@ $ u_k = H (1 - sqrt(1 - M_(u,k)/M_d)) = #f(geo.H,0) times (1 - sqrt(1 - M_(u,k)/
 各排从梁轴交点 $C$ 处的前一级抗力连至下折点 $B$ 处的本级抗力。N7、N8 仅作斜筋。
 #include "半跨简图.typ"
 #cap("图 5　左半跨弯起布置、弯矩包络及抵抗弯矩（详见 M-01）")
-#note[跨中抗力 $M_u #result(middle.Mu,2,unit:"kN·m")$，包络峰值 $M_d #result(load.Md,2,unit:"kN·m")$。#full 对应的水平线#if middle.inter==none [无交点。]else [交点位于 #q(middle.inter,2,"mm")。]]
+#note[跨中 $M_u #result(middle.Mu,2,unit:"kN·m") #cmp(middle.Mu,load.Md) M_d #result(load.Md,2,unit:"kN·m")$，#full 对应的水平线与弯矩包络线#if middle.inter==none [无交点。]else [交于 #q(middle.inter,2,"mm") 处。]#if data.at("画图坐标").all(r=>r.Mr>=r.Md) [全跨各截面的抵抗弯矩均不小于相应的设计弯矩。]else[存在抵抗弯矩小于设计弯矩的截面，需调整配筋。]]
 
 #pagebreak()
 #head("3.4　弯起位置与斜截面抗弯")
+#dense[
 
 #sub("1　充分利用点和不需要点")
 
@@ -310,7 +337,7 @@ $ s_1 = u_k - B_k >= h_(0,k)/2, quad u_(k-1) - C_k >= 0 $
 ),al:(center,right,right,right,right,right,right),pad:4.6pt)
 N3 的 $s_1 = #f(bc.first().uf,2) - #f(n3.low,0) #result(bc.first().s1,2,unit:"mm") #cmp(bc.first().s1,bc.first().half) #q(bc.first().half,1,"mm")$。N6 距跨中 $#q(bc.last().s1,0,"mm") #cmp(bc.last().s1,bc.last().half) #q(bc.last().half,1,"mm")$。
 
-#sub("2　下切点抗弯复核")
+#sub("2　下切点抗弯复核") <bends>
 
 切点前仅计前一级水平主筋。切线扣长 $l_t = R tan 22.5 degree = #f(n3.R,0) times tan 22.5 degree #result(n3.cut,2,unit:"mm")$。
 $ T_k = B_k + l_t, quad Delta M_k = M_(u,k-1) - M(T_k) $
@@ -323,12 +350,13 @@ $ T_k = B_k + l_t, quad Delta M_k = M_(u,k-1) - M(T_k) $
 #mini[¹ 净余为充分利用点至切点的距离减半个有效高度。N6 以跨中作参照。]
 #let weakest=ctrl.weakest
 
-#note[各排弯起位置#pass-text(checks.arc)要求，最小抗弯余量 $Delta M_min = #fmt(weakest.before) - #fmt(weakest.applied) #result(weakest.reserve,2,unit:"kN·m")$。]
+#note[弯起位置及梁轴交点均#met(checks.arc,checks.outside)要求。#weakest.id 下切点控制，斜截面抗弯#pass-text(checks.reserve)要求。\
+最小抗弯余量 $Delta M_min = #fmt(weakest.before) - #fmt(weakest.applied) #result(weakest.reserve,2,unit:"kN·m") #cmp(weakest.reserve,0) 0$。]
 
 #sub("3　支座锚固及焊接")
 
 #art("05-anchor","图 6　支座弯锚及 N3、N7 梁端定位（mm）",w:73%)
-通长筋占 $#(scheme.columns*support.k)/#pick.chosen.bars #cmp(checks.through.value,checks.through.limit) 1/#int(1/coef.through_fraction)$。N7、N8 上端焊至 N9，下端分别焊至 N2、N5，双面焊长 $#coef.weld_factor d$。
+通长筋占 $#(scheme.columns*support.k)/#pick.chosen.bars #cmp(checks.through.value,checks.through.limit) 1/#int(1/coef.through_fraction)$，#pass-text(checks.through)要求。N7、N8 上端焊至 N9，下端分别焊至 N2、N5，双面焊长 $#coef.weld_factor d$。
 $ D_min = 2 R_2 - d = 2 times #f(bar.r2,0) - #f(bar.d,0) = #q(2*bar.r2 - bar.d,0,"mm") = #f(ctrl.inner,0) d, quad c_"端" = #f(geo.a,0) - #f(bar.r1 - bar.endxc,1) - #f(bar.do/2,1) = #q(detail.face,1,"mm") $
 N3 端点 $u_"端" = U_3 - l_t - #coef.top_leg d = #f(n3.up,1) - #fmt(n3.cut) - #f(n3.legs,0) #result(n3.start,2,unit:"mm")$。与 N7 的最小轴距和净距为
 #let dx=n3.start - n7.up + n7.cut
@@ -340,9 +368,13 @@ N3 端点 $u_"端" = U_3 - l_t - #coef.top_leg d = #f(n3.up,1) - #fmt(n3.cut) - 
 }
 $ D = sqrt((#f(bar.z,0) - #f(bar.zaux,0))^2 + #plane) #result(detail.end_axis,2,unit:"mm"), quad s_"净" = D - (#f(bar.do,1) + #f(bar.od_aux,1))/2 #result(checks.end_gap.value,2,unit:"mm") $
 
+#mini[梁端保护层大于暂取值，N3 与 N7 的外缘未相碰。上述几何核对不涉及吊装时 N3 的受拉锚固。]
+]
+
 #pagebreak()
 #head("3.5　斜截面抗剪复核")
 #dense[
+#show heading.where(level:2): snug-heading
 #let steps=inc.trace
 #let start=steps.first()
 #let stop=steps.last()
@@ -384,7 +416,7 @@ $ s' = t - C approx #fmt(start.t) - #fmt(start.C) = #q(start.back,2,"mm") #cmp(s
 #iteration(stop)
 回代得 $s' = t - C = #fmt(inc.t) - #fmt(inc.C) = #q(stop.back,2,"mm") = s$。AB 与 #inc.hits.keys().join("、") 相交。
 
-#sub("2　抗剪承载力")
+#sub("2　抗剪承载力") <shear>
 
 按一般区箍距 $s_v = #q(shear.sv2,0,"mm")$ 计算。$P$ 取下端靠支座侧的配筋百分率，上限为 #f(coef.pct_cap,1)。
 $ V_(c s) &= #f(coef.shear_conc,2) times 10^(-3) alpha b h_0 sqrt((2 + #f(coef.shear_slope,1) P) sqrt(f_(c u,k)) rho_(s v) f_(s v)) \
@@ -398,8 +430,10 @@ $ V_(c s) &= #f(coef.shear_conc,2) times 10^(-3) alpha b h_0 sqrt((2 + #f(coef.s
  ("起算处",[$s$],[$C$],[$t$],[$sum A_(s b)$],[$V_(c s)$],[$V_(s b)$],[$V_u$],[$V(t)$]),
  ..V.map(r=>
   (if r.label=="h/2" {[$h/2$]}else{r.label},fmt(r.s,n:1),fmt(r.C),fmt(r.t),fmt(r.Asb),fmt(r.Vcs),fmt(r.Vsb),fmt(r.Vu),fmt(r.V)))
-),sz:9pt,pad:3.65pt,al:(center,right,right,right,right,right,right,right,right))
-#note[#V.len() 处均有 $V_u > gamma_0 V(t)$。题设未给同一布载的成对内力。另取 $h_0 = #q(middle.h0,0,"mm")$、$P #result(support.pc,4)$，不计斜筋，端部 $V_(c s) >= #q(shear.dense,2,"kN") #cmp(shear.dense,load.V0) #q(load.V0,2,"kN")$，一般区 $V_(c s) >= #q(shear.Vfloor,2,"kN") #cmp(shear.Vfloor,shear.Vchange) #q(shear.Vchange,2,"kN")$。]
+),sz:9pt,pad:3.35pt,al:(center,right,right,right,right,right,right,right,right))
+#note[#V.len() 处均有 $V_u > gamma_0 V(t)$，斜截面抗剪#pass-text(checks.inclined)要求。从 #shear-pos，抗剪余量最小，为 #q(checks.inclined.value,2,"kN")。\
+题设未给同一布载的成对内力。取 $h_0 = #q(middle.h0,0,"mm")$、$P #result(support.pc,4)$，不计斜筋时两区仍#met(checks.dense,checks.normal,checks.without)抗剪要求。\
+端部 $V_(c s) >= #q(shear.dense,2,"kN") #cmp(shear.dense,load.V0) #q(load.V0,2,"kN")$，一般区 $V_(c s) >= #q(shear.Vfloor,2,"kN") #cmp(shear.Vfloor,shear.Vchange) #q(shear.Vchange,2,"kN")$。]
 ]
 
 // 起吊与成桥采用相同的换算截面公式。翼宽符号、取值及计算结果随工况传入。
@@ -450,8 +484,14 @@ $ M_"吊" &= - (q e) times e/2 = - (#f(hoist.qk,4) times #f(e,3)) times #f(e/2,3
 ]
 
 #pagebreak()
-#head("4.2　施工阶段应力验算")
+#head("4.2　施工阶段应力验算") <lifting>
+#let neg = data.at("起吊负弯矩")
+#let lift-loc(field) = {
+  let row = lifts.sorted(key:r=>r.at(field)).last()
+  if neg.at(field) > row.at(field) {"吊点"}else if row.t==geo.H {"跨中"}else{main.find(v=>v.tang==row.t).id+" 下切点"}
+}
 #dense[
+#show heading.where(level:2): snug-heading
 
 #sub("1　跨中上缘、钢筋合力点及最低排钢筋")
 
@@ -462,7 +502,6 @@ $ sigma_"N1" = n sigma_c (h_"N1" - x_0)/x_0 = #f(mat.n,4) times #f(liftmid.sc,5)
 
 #sub("2　吊点负弯矩区")
 
-#let neg = data.at("起吊负弯矩")
 翼板受拉，$x_0$、$h_0$ 自受压梁底量起。腹板宽 $b = #q(geo.b,0,"mm")$，钢筋仅计架立筋 N9（#steel-spec(bars.at(8).num,d:bar.d9)）。
 $ A_s = (#bars.at(8).num times pi times #f(bar.d9,0)^2)/4 #result(bar.As9,2,unit:"mm²"), quad h_0 = #geo.h - #f(bar.top,1) = #q(ctrl.top_height,1,"mm") $
 $ (b x_0^2)/2 = n A_s (h_0 - x_0) quad => quad x_0 = sqrt(((n A_s)/b)^2 + (2 n A_s h_0)/b) - (n A_s)/b #result(neg.x,2,unit:"mm") $
@@ -482,14 +521,17 @@ $ sigma_"N13" approx sigma_"N9" (h_"N13" - x_0)/(h_0 - x_0) = #f(neg.ss,5) times
  ..lifts.map(r=>(steel-spec(scheme.columns*r.k),fmt(r.t),fmt(r.M),fmt(r.x),fmt(r.I/1e10,n:4),fmt(r.sc),fmt(r.ss),fmt(r.sb)))
 ),pad:3.9pt,sz:8.8pt,al:(center,right,right,right,right,right,right,right),accent-row:1 + lifts.position(r=>r.sb==calc.max(..lifts.map(i=>i.sb))))
 
-#sub("4　腹板主拉应力")
+#if lift-loc("sc")==lift-loc("sb") [混凝土压应力和钢筋拉应力均由#lift-loc("sb")控制。]else[混凝土压应力由#lift-loc("sc")控制，钢筋拉应力由#lift-loc("sb")控制。]正、负弯矩区的正应力均#met(checks.concrete,checks.steel)限值要求。
+
+#sub("4　腹板主拉应力") <lifting-shear>
 
 $ z_min &= min(h_0 - x_0/3) = #f(ctrl.arm.h0,if ctrl.arm.h0==int(ctrl.arm.h0) {0}else{1}) - #f(ctrl.arm.x,2)/3 #result(hoist.zmin,2,unit:"mm") \
   sigma_(t p) &<= V_"吊内"/(b z_min) = (#f(hoist.Vt,3) times 10^3)/(#geo.b times #f(hoist.zmin,2)) #result(hoist.tau,3,unit:"MPa") #cmp(hoist.tau,mat.ftk) f'_(t k) = #q(mat.ftk,2,"MPa") $
 #if ctrl.tie_check [
- 上界大于 $#f(coef.tau_trigger,2) f'_(t k) = #q(hoist.trigger,2,"MPa")$，按箍筋承担全部剪应力复核。
+ 主拉应力上界低于抗拉强度标准值，但超过 $#f(coef.tau_trigger,2) f'_(t k) = #q(hoist.trigger,2,"MPa")$，须复核箍筋。
 $ tau_(s v) = (#f(coef.steel_stress,2) f_(s v k) A_(s v))/(b s_v) = (#f(coef.steel_stress*mat.fvk,0) times #f(bar.Asv,3))/(#geo.b times #f(shear.sv2,0)) #result(hoist.taus,3,unit:"MPa") #cmp(hoist.taus,hoist.tau) #q(hoist.tau,3,"MPa") $
-]else[上界不超过 $#f(coef.tau_trigger,2) f'_(t k) = #q(hoist.trigger,2,"MPa")$。]
+#note[腹板主拉应力#pass-text(checks.tension)限值要求。按一般区箍距验算，箍筋可承担全部剪应力，抗剪#pass-text(checks.tie_stress)要求。]
+]else[#note[主拉应力上界不超过 $#f(coef.tau_trigger,2) f'_(t k) = #q(hoist.trigger,2,"MPa")$，#pass-text(checks.tension)限值要求，无需另验箍筋。]]
 ]
 
 #pagebreak()
@@ -514,9 +556,10 @@ $ A_(t e) &= 2 a_s b = 2 times #f(middle.ac,0) times #geo.b = #q(crack.Ate,0,"mm
   rho_(t e) &= A_s/A_(t e) = #f(middle.As,2)/#f(crack.Ate,0) #result(crack.rho,4) $
 计算裂缝宽度时，$rho_(t e)$ 限于 #f(coef.rho_lo,2)～#f(coef.rho_hi,2)。跨中#if crack.rho>coef.rho_hi [按上限取]else if crack.rho < coef.rho_lo [按下限取]else [取] $#f(crack.rho_used,if crack.rho_used==crack.rho {5}else{2})$。
 $ sigma_(s s) &= M_s/(#f(coef.crack_lever,2) A_s h_0) = (#f(load.Ms,2) times 10^6)/(#f(coef.crack_lever,2) times #f(middle.As,3) times #f(middle.h0,0)) #result(crack.sig,2,unit:"MPa") \
-  W_(c r) &= #width-calc(crack,load.cover,crack.w) $
+  W_(c r) &= #width-calc(crack,load.cover,crack.w) #cmp(crack.w,coef.crack_max) #q(coef.crack_max,2,"mm") $
+跨中裂缝宽度满足限值要求。弯起钢筋后，水平主筋面积减少，尚需分段复核。
 
-#sub("5.3　分段验算")
+#sub("5.3　分段验算") <cracking>
 
 各段取下切点靠支座侧及跨中。按半跨包络计算频遇弯矩，另按公称直径量取保护层作对照。
 $ M_(s)(u) = M_s lambda(u), quad c_"公称" = a_1 - d/2 = #f(bar.a1,0) - #f(bar.d,0)/2 = #q(load.nominal,1,"mm") $
@@ -527,10 +570,10 @@ $ M_(s)(u) = M_s lambda(u), quad c_"公称" = a_1 - d/2 = #f(bar.a1,0) - #f(bar.
 ),pad:5.1pt,sz:8.85pt,al:(center,right,right,right,right,right,right,right),accent-row:1 + W.position(r=>r.u==ctrl.crack.u))
 #mini[表中 $rho_(t e)$ 为限幅前的数值。末两列分别列出按主筋外径、公称直径取保护层时的 $W_(c r)$。]
 #let crack-pos=if ctrl.crack_at_mid {"跨中"}else{main.find(i=>i.tang==ctrl.crack.u).id+" 下切点靠支座侧"}
-#crack-pos 控制，$u #result(ctrl.crack.u,2,unit:"mm")$。该处两种取值的验算结果为
+#(crack-pos)控制，$u #result(ctrl.crack.u,2,unit:"mm")$。该处两种取值的验算结果为
 $ W_(c r,"外径") &= #width-calc(ctrl.crack,load.cover,checks.crack.value) #cmp(checks.crack.value,coef.crack_max) #q(coef.crack_max,2,"mm") \
   W_(c r,"公称") &= #width-calc(ctrl.nominal,load.nominal,checks.nominal.value) #cmp(checks.nominal.value,coef.crack_max) #q(coef.crack_max,2,"mm") $
-#note[两种保护层取值下，最大裂缝宽度分别为 #q(checks.crack.value,5,"mm") 和 #q(checks.nominal.value,5,"mm")，均不超过 #q(coef.crack_max,2,"mm")。]
+#note[两种保护层取值下，最大裂缝宽度分别为 #q(checks.crack.value,5,"mm") 和 #q(checks.nominal.value,5,"mm")，均#met(checks.crack,checks.nominal) #q(coef.crack_max,2,"mm") 的限值要求。]
 
 #pagebreak()
 #head("6.1　挠度计算的截面特性")
@@ -577,7 +620,7 @@ $ B_0 &= #f(coef.stiffness,2) E_c I_0 = #f(coef.stiffness,2) times #f(mat.Ec,0) 
 $ B &= (B_0 B_(c r))/(r B_(c r) + (1 - r) B_0) \
     &= (#f(defl.B0/1e15,5) times #f(defl.Bcr/1e15,5))/(#f(defl.r,5) times #f(defl.Bcr/1e15,5) + #f(defl.one_minus_r,5) times #f(defl.B0/1e15,5)) times 10^15 approx #sci(defl.B,5,15,"N·mm²") $
 
-#sub("2　跨中长期挠度")
+#sub("2　跨中长期挠度") <deflection>
 
 按等效均布荷载计算，#info.concrete 长期增长系数取 $eta_theta = #f(defl.eta,2)$。
 $ w_l &= (5 M_s L^2 eta_theta)/(48 B) = (5 times #f(load.Ms,2) times 10^6 times #geo.L^2 times #f(defl.eta,2))/(48 times #f(defl.B/1e15,5) times 10^15) #result(defl.wl,3,unit:"mm") \
@@ -639,17 +682,38 @@ $ g_d &= rho_"钢" (pi d^2)/4 times 10^(-6) = #f(mat.density,0) times (pi times 
 
 $ V_"混凝土" &= A L_0 = [b h + (b_i - b) h'_f] L_0 \
   &= [#f(geo.b/1000,2) times #f(geo.h/1000,2) + 2 times #f((geo.bi - geo.b)/2000,2) times (#f(geo.edge/1000,2) + #f(geo.root/1000,2))/2] times #f(geo.L0/1000,2) = #q(amount.at("混凝土m3"),5,"m³") $
-#mini[按单片主梁净量计，不含横隔梁、湿接缝、接长增量及损耗。]
+#note[单片梁净用 #info.concrete 混凝土 #q(amount.at("混凝土m3"),5,"m³")、钢筋 #q(amount.at("总kg"),2,"kg")，不含横隔梁、湿接缝、接长增量及损耗。]
 
 #pagebreak()
 #head("8　设计总结与参考文献")
-#set par(leading:13pt,spacing:12pt)
+#set par(leading:8pt,spacing:7pt)
 
 #sub("8.1　设计总结")
 
-本梁采用#stack #full，保留 #through 通过支座。#if test!=none [试配 #steel-spec(test.bars,d:test.d) 时，抗弯承载力已达到 #q(test.Mu,2,"kN·m")，但跨中裂缝宽度为 #q(test.w,4,"mm")，超过限值。]else[本方案跨中抗弯承载力为 #q(middle.Mu,2,"kN·m")。]采用 #full 后，#crack-pos 控制，最大裂缝宽度为 #q(checks.crack.value,5,"mm")（按外径量取保护层）。
+#if test!=none [试配 #steel-spec(test.bars,d:test.d) 时，跨中抗弯承载力 #q(test.Mu,2,"kN·m") 满足要求，但跨中裂缝宽度 #q(test.w,4,"mm") 超过 #q(coef.crack_max,2,"mm") 的限值。]最终采用 #full，按#stack 布置，其中 #through 通至支座。#if gap>0 [N5 与 N6 之间原有 #q(gap,1,"mm") 空段，增设 N8 后相邻斜段均有搭叠。]else[相邻斜段最小搭叠量为 #q(checks.overlap.value,1,"mm")。]
 
-#if gap>0 [N5 与 N6 之间有 #q(gap,1,"mm") 空段，增设 N8 后各排均有搭叠。]else[各排相邻斜段的最小搭叠量为 #q(checks.overlap.value,1,"mm")。]
+// 汇总沿用正文的控制截面和判定值。节号直接链接到对应计算页。
+#let summary-row(name,location,test,actual,limit,section,target) = (
+  name,location,
+  if test.limit==0 {[余量 $#q(test.value,actual,test.unit) #cmp(test.value,0) 0$]}
+  else {[$#q(test.value,actual,test.unit) #cmp(test.value,test.limit) #q(test.limit,limit,test.unit)$]},
+  pass-text(test),link(target,sans(section,sz:9.2pt,color:accent))
+)
+#cap("主要验算结论（按题设参数）")
+#tab((1.36fr,1.45fr,2.22fr,.5fr,.46fr),(
+ ("验算项目","控制位置或工况","数值比较","结论","详见"),
+ summary-row("正截面抗弯","跨中",checks.flex,2,2,"2.2",<flexure>),
+ summary-row("斜截面抗弯",ctrl.weakest.id+" 下切点",checks.reserve,2,0,"3.4",<bends>),
+ summary-row("斜截面抗剪",shear-pos,checks.inclined,2,0,"3.5",<shear>),
+ summary-row("起吊混凝土压应力",lift-loc("sc"),checks.concrete,2,2,"4.2",<lifting>),
+ summary-row("起吊钢筋拉应力",lift-loc("sb")+if lift-loc("sb")=="吊点" {" N13"}else{" N1"},checks.steel,2,0,"4.2",<lifting>),
+ summary-row("腹板主拉应力","起吊时取上界",checks.tension,3,2,"4.2",<lifting-shear>),
+ ..(if ctrl.tie_check {(summary-row("起吊箍筋抗剪","一般区箍距",checks.tie_stress,3,3,"4.2",<lifting-shear>),)}else{()}),
+ summary-row("最大裂缝宽度",[$c = #q(load.cover,1,"mm")$（外径）],checks.crack,5,2,"5.3",<cracking>),
+ summary-row("裂缝宽度对照",[$c = #q(load.nominal,1,"mm")$（公称）],checks.nominal,5,2,"5.3",<cracking>),
+ summary-row("活载长期挠度","跨中",checks.deflection,2,2,"6.2",<deflection>),
+),pad:5.4pt,sz:9.45pt)
+按题设参数，主梁正、斜截面承载力、起吊阶段整体应力、裂缝宽度及活载长期挠度均满足本计算书采用的验算条件。最大裂缝宽度由 #(crack-pos)控制。#if defl.need [跨中总挠度超过 $L/#coef.camber_divisor$，需设预拱度。跨中取 #q(defl.adopt,1,"mm")，四分点取 #q(defl.quarter,1,"mm")，支点取零。]else[全跨无需设预拱度。]
 
 #sub("8.2　题设条件说明")
 
@@ -657,6 +721,8 @@ $ V_"混凝土" &= A L_0 = [b h + (b_i - b) h'_f] L_0 \
 
 #if ctrl.short_edge [题给翼缘端厚 #q(geo.edge,0,"mm") 低于一般预制 T 梁的 #q(coef.edge_min,0,"mm") 要求。]标准跨径 #q(geo.standard,0,"m")#if ctrl.higher_grade [ 按中桥对应一级]#if ctrl.long_span [，超过普通装配式钢筋混凝土 T 梁建议跨径 #q(coef.ordinary_span,0,"m")]。主算仍按题定#info.grade。
 #mini[依据　JTG 3362—2018 表 4.5.3、表 9.1.1、第 4.1.4、9.3.2 条及 JTG D60—2015 表 1.0.5、表 4.1.5-1。]
+
+吊点负弯矩区的换算截面仅计架立筋 N9。起吊应力结论仅适用于主梁整体受力，未验算吊点局部承载力、N3 在吊装时的受拉锚固及焊缝传力。
 
 #sub("8.3　参考文献")
 
