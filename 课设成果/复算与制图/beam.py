@@ -23,7 +23,8 @@ require(0 < L < L0 and 0 < b < bi and 0 < edge <= root < h and 0 < layout.lift <
         "请检查表 1 的跨度、截面尺寸及吊点位置")
 HR, HP = info['main'], info['tie']
 g0, gs, dyn, lift = IMPORTANCE[info['grade']], rule.gs, rule.dyn, layout.lift
-gammaG, gammaQ, psi, frequent, quasi = rule.gammaG, rule.gammaQ, rule.psi, rule.frequent, rule.quasi
+gammaG, gammaQ, gammaL, psi, frequent, quasi = (
+    rule.gammaG, rule.gammaQ, rule.gammaL, rule.psi, rule.frequent, rule.quasi)
 cover_min, steel_density = rule.cover_min, rule.density
 xscale, mscale = layout.xscale, layout.mscale
 concrete = CONCRETE[info['concrete']]
@@ -38,7 +39,7 @@ bf = min(L/3, bi, b+rule.flange_factor*hef)
 A = b*h + (bi-b)*hef
 vol = A*L0*1e-9
 g = gs*A*1e-6
-components = (gammaG*G, gammaQ*Qi, psi*gammaQ*Qp)
+components = (gammaG*G, gammaL*gammaQ*Qi, psi*gammaL*gammaQ*Qp)
 M0 = sum(components)
 Md = g0*M0
 Ms, Ml = G + frequent*Q + quasi*Qp, G + quasi*(Q+Qp)
@@ -60,8 +61,9 @@ od9, od10, od8, od_aux = OUTER[d9], OUTER[d12], OUTER[d13], OUTER[dh]
 stR, side_z, z, zaux, aux_top, aux_rise, wing_top, wing_long = cage(b,do,work_cover)
 # N7 与 N8 分别放样。Φ6 按 GB 1499.2—2024 表 3 的公称内径 5.8 与横肋高 0.6 计外包直径 7.0 mm。
 d7, od7, z7 = layout.d7, OUTER[layout.d7], layout.z7
+d7_max = (a - cover_min) / (rule.low_leg + rule.bend_factor * tan(pi/8))
 require(0 < z-z7 < min(od9+od7,do+od7)/2,"N7 与 N9 或 N2 无法贴靠")
-require(0.60<=rule.shear_share<=1.0,"剪力分担比例超出第 5.2.13 条范围")
+require(rule.shear_share_min<=rule.shear_share<=1.0,"剪力分担比例超出第 5.2.13 条范围")
 y7=ceil(10*(top+sqrt(((od9+od7)/2)**2-(z-z7)**2)))/10
 rise7=ceil(10*sqrt(((do+od7)/2)**2-(z-z7)**2))/10
 wing_pitch, long_pitch = layout.wing_pitch, layout.long_pitch
@@ -375,9 +377,8 @@ def stresses(M,cr,h0,h_outer,ratio=n):
 liftspan=(L0-2*lift)/1000
 over=lift/1000
 qk=g*dyn
-Mt=g*L0/1000*(L0-4*lift)/1000/8
-Mpos=Mt*dyn
 Mneg=-qk*over**2/2
+Mpos=qk*liftspan**2/8+Mneg
 Vt=qk*liftspan/2
 def hoistM(u):
     x=(u+a-lift)/1000
@@ -389,12 +390,23 @@ for row in bends:
     tip=row.start+a
     tangent=tip+row.legs
     # 第一排专设筋即使在假设吊点改变时也保留受拉端构造。
-    ratio=20 if row.no==7 or tip<=s0 else 10
+    ratio=rule.low_leg if row.no==7 or tip<=s0 else rule.top_leg
     weld=rule.weld_factor*row.diameter
     anchors.append(dict(id=row.id,tip=tip,tangent=tangent,margin=tip-s0,factor=ratio,
                         required=ratio*row.diameter,leg=row.legs,weld=weld,
                         overlap=tangent-max(tip,first),Mtip=hoistM(row.start)))
 n3_anchor=next(r for r in anchors if r['id']=='N3')
+# 起吊弯矩曲线同时供正文图 8 按真实坐标绘制，避免示意图失真。
+lift_full_s=sorted({0.,lift,s0,L0/2,L0-s0,L0-lift,float(L0),*(L0*j/200 for j in range(201))})
+lift_end_max=max(260., ceil((n3_anchor['tip']+25)/10)*10)
+lift_end_s=sorted({0.,anchors[0]['tip'],anchors[0]['tangent'],lift,s0,n3_anchor['tip'],lift_end_max,
+                   *(lift*j/60 for j in range(1,60)),
+                   *(lift+(lift_end_max-lift)*j/60 for j in range(1,60))})
+def hoistM_end(s):
+    return hoistM(min(s,L0-s)-a)
+lift_curve=dict(full=[[s,hoistM_end(s)] for s in lift_full_s],
+                end=[[s,hoistM_end(s)] for s in lift_end_s],
+                end_max=lift_end_max)
 liftrows=[]
 for k,t in zip(levels,[v.tang for v in primary]+[H]):
     p=sec[k]
@@ -436,12 +448,16 @@ def deflect(E=Ec,ft=ftk,eta=eta,hf=hef,mg=G,ms=Ms,As=mid['As'],h0=mid['h0']):
     r=min(1.,(Mcr/ms)**2)
     B=B0/(r+(1-r)*B0/Bcr)
     factor=5/48*1e6*L**2*eta/B
-    wl,wg,wq=factor*ms,factor*mg,factor*(ms-mg)
+    wl=factor*ms
+    wg=wl*mg/ms
+    wq=wl-wg
     need=wl>L/rule.camber_divisor
     cam=wg+rule.camber_live*wq if need else 0.
     adopt=round(cam,1)
+    quarter_factor=shape(H/2)
     return dict(**cr,area=area,y=y,I0=I0,S0=S0,W0=W0,gamma=gamma,Mcr=Mcr,B0=B0,Bcr=Bcr,r=r,
-                B=B,wl=wl,wg=wg,wq=wq,cam=cam,adopt=adopt,quarter=round(shape(H/2)*adopt,1),eta=eta,
+                B=B,wl=wl,wg=wg,wq=wq,cam=cam,adopt=adopt,quarter_factor=quarter_factor,
+                quarter=round(quarter_factor*adopt,1),eta=eta,
                 cracked=ms>Mcr,steel=steel,one_minus_r=1-r,limit=L/rule.deflection_divisor,
                 threshold=L/rule.camber_divisor,need=need)
 deform=deflect()
@@ -544,7 +560,7 @@ def evaluate():
     test("end_gap","N3 上端与 N7 外径包络余量",clearance['end_gap'],">=",0,"mm")
     test("n3_margin","N3 上直段端头到吊装弯矩零点的距离",n3_anchor["margin"],">",0,"mm")
     test("anchor","弯筋上端直段最小锚固余量",min(r['leg']-r['required'] for r in anchors),">=",0,"mm")
-    test("lower_aux","专设斜筋下直段最小锚固余量",min(i.straight-20*i.diameter for i in extras),">=",0,"mm")
+    test("lower_aux","专设斜筋下直段最小锚固余量",min(i.straight-rule.low_leg*i.diameter for i in extras),">=",0,"mm")
     test("weld_space","弯折处双面侧焊缝最小可布长度余量",
          min(min(r["overlap"],i.straight)-r["weld"] for r,i in zip(anchors,bends)),">=",0,"mm")
     test("end_cover","弯筋端头距梁端最小值",min(r["tip"] for r in anchors),">=",cover_min,"mm")
@@ -634,16 +650,16 @@ def results():
                          a=a,H=H,hef=hef,bf=bf,A=A,xscale=xscale,mscale=mscale),
                  材料=dict(fck=fck,ftk=ftk,fcd=fcd,ftd=ftd,fcu=fcu,Ec=Ec,Es=Es,Ev=Ev,fs=fs,fsk=fsk,
                          fv=fv,fvk=fvk,xi_b=xi_b,n=n,density=steel_density),
-                 题设与组合=dict(G=G,Qp=Qp,Qi=Qi,Q=Q,g0=g0,gammaG=gammaG,gammaQ=gammaQ,psi=psi,
+                 题设与组合=dict(G=G,Qp=Qp,Qi=Qi,Q=Q,g0=g0,gammaG=gammaG,gammaQ=gammaQ,gammaL=gammaL,psi=psi,
                               frequent=frequent,quasi=quasi,Md=Md,Ms=Ms,Ml=Ml,V0=V0,Vc=Vc,C2=C2,
                               cover=c,nominal=cnom,cover_min=cover_min,
                               dead=components[0],vehicle=components[1],people=components[2],
-                              people_factor=psi*gammaQ,delta_v=V0-Vc),
+                              people_factor=psi*gammaL*gammaQ,delta_v=V0-Vc),
                  构造=dict(d=d,do=do,a1=a1,z=z,top=top,first=first,tail=tail,dh=dh,dt=dt,dw=dw,
                          d9=d9,od9=od9,d12=d12,d13=d13,od10=od10,od8=od8,od_aux=od_aux,side_z=side_z,
                          wing_top=wing_top,wing_long=wing_long,wing_pitch=wing_pitch,wing_first=wing_first,
                          wing_stations=wing_stations,wing_z=wing_z,long_pitch=long_pitch,
-                         d7=d7,od7=od7,z7=z7,top7=y7,rise7=rise7,
+                         d7=d7,od7=od7,z7=z7,top7=y7,rise7=rise7,d7_max=d7_max,
                          zaux=zaux,aux_top=aux_top,aux_rise=aux_rise,upper_main=upper_main,rise=rise,
                          stW=stW,stH=stH,stR=stR,hook_tail=hook_tail,zerox=zerox,endxc=endxc,endyc=endyc,
                          r1=r1,r2=r2,endtop=endtop,endleg=endleg,extra_len=extra_len,
@@ -655,7 +671,7 @@ def results():
                             sv1=sv1,sv2=sv2,uchange=uchange,n1=n1,n2=n2,rho=Asv/(b*sv2)),
                  斜截面=checks,箍筋站位=stirrups,起吊正弯矩=liftrows,起吊负弯矩={**stneg,**crneg},
                  端部锚固=anchors,起吊主拉=dict(zero=s0,margin=n3_anchor["margin"],Vt=Vt,zmin=zmin,tau=tau,taus=taus,gs=gs,lift=lift,dyn=dyn,g=g,
-                            weight=g*L0/1000,trigger=rule.tau_trigger*ftk,qk=qk,R=qk*L0/2000,span=liftspan,Mpos=Mpos,Mneg=Mneg),裂缝=cracks,挠度=deform,钢筋=steel,
+                            weight=g*L0/1000,trigger=rule.tau_trigger*ftk,qk=qk,R=qk*L0/2000,span=liftspan,Mpos=Mpos,Mneg=Mneg),起吊弯矩曲线=lift_curve,裂缝=cracks,挠度=deform,钢筋=steel,
                  数量=dict(分规格=by_size,分级质量kg=mass,总kg=total,混凝土m3=vol,含钢量=total/vol),对照=options,
                  画图坐标=[gridrecord(u) for u in stations()])
 

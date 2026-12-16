@@ -18,14 +18,16 @@ CAD = "04 主梁配筋图（可编辑）.dxf"
 MOMENT_SIZE = (500, 350)  # 横向 4 开整张米格纸，单位 mm
 PLAN_SIZE = (420, 297)    # A3 纸空间和 PDF 共用
 TASK = "钢筋混凝土简支T梁主梁设计任务书.md"
+SLIDES = "结构设计原理课程设计.md"
+AUDIT = "课设成果核查记录.md"
 
 
 def assignment(folder=ROOT.parent.parent):
-    student, task = folder / "AGENTS.md", folder / TASK
+    student, task, slides = folder / "AGENTS.md", folder / TASK, folder / SLIDES
     if not student.exists() and not task.exists():
         return json.loads((ROOT / SNAPSHOT).read_text(encoding="utf-8"))
     # 缺一份文件、表头改动、行号重复时均停止，避免混用旧题设。
-    for path in (student, task):
+    for path in (student, task, slides):
         if not path.is_file():
             raise ValueError(f"课程目录缺少 {path.name}，无法和另一份原件配套读取")
     fields = ("姓名", "学号", "参数序号", "结构重要性等级", "砼等级", "钢筋级别", "设计使用年限", "环境类别")
@@ -48,6 +50,10 @@ def assignment(folder=ROOT.parent.parent):
     meta["title"] = re.findall(r"^\*\*\((.+)\)\*\*", text, re.M)[0]
     meta["shortTitle"] = re.findall(r"^\*\*(.+设计)\*\*", text, re.M)[0]
     meta["tie"] = re.findall(r"箍筋采用\s*(HPB[0-9]+)", text)[0]
+    org = re.search(r"^(\S+大学)\s+(\S+学院)\s*$", slides.read_text(encoding="utf-8"), re.M)
+    if not org:
+        raise ValueError(f"无法从 {slides.name} 读取学校和学院名称")
+    meta["school"], meta["department"] = org.group(1), org.group(2)
 
     def rows(header, expected):
         start = text.index("| " + header)
@@ -97,7 +103,7 @@ def select(source):
                 concrete=p["砼等级"], main=p["钢筋级别"], tie=meta["tie"], life=int(p["设计使用年限"]),
                 env=p["环境类别"].replace("II", "Ⅱ"), teacher=meta["指导老师"], major=meta["学生专业"],
                 cohort=meta["学生班级"], week=meta["设计时间"], className=f"道桥渡 {student[2:4]}{student[-4:-2]}",
-                school="长沙理工大学", department="土木与环境工程学院", course=meta["course"],
+                school=meta["school"], department=meta["department"], course=meta["course"],
                 subject=meta["course"].split("课程设计")[0],
                 title=meta["title"], shortTitle=meta["shortTitle"], date="2026.12")
     return info, section, loads

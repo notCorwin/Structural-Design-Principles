@@ -15,12 +15,13 @@ IMPORTANCE = {"二级": 1., "一级": 1.1}
 
 # 沿用本题的计算口径。百分数名称以 pct 结尾，其他配筋率用小数。
 rule = SimpleNamespace(
-    gammaG=1.2, gammaQ=1.4, psi=.75, frequent=.7, quasi=.4,
+    gammaG=1.2, gammaQ=1.4, gammaL=1.0, psi=.75, frequent=.7, quasi=.4,
     cover_min=25., density=7850., gs=26., dyn=1.2, flange_factor=12, trial_ratio=.07,
     clear_min=40., clear_factor=1.25, min_factor=45, min_pct=.20, pct_cap=2.5,
     side_min=.001, side_max=.002, wing_min=.004, side_pitch=200, end_min=100, end_max=150,
-    through_fraction=.2, inner_factor=5, bend_factor=10.5, top_leg=10, low_leg=20, weld_factor=5,
-    shear_share=.98, shear_size=.51, shear_limit=.50, shear_conc=.45, shear_bar=.75,
+    through_fraction=.2, inner_factor=5, bend_factor=10.5, top_leg=10, low_leg=20,
+    weld_factor=5, weld_short_factor=2.5,
+    shear_share=.98, shear_share_min=.60, shear_size=.51, shear_limit=.50, shear_conc=.45, shear_bar=.75,
     alpha1=1., alpha3=1.1, shear_slope=.6, sv_factor=.45**2, sv_min=.0014,
     sv_abs_max=400, sv_dmin=8, proj_factor=.6, m_cap=3.,
     conc_stress=.80, steel_stress=.75, tau_trigger=.25,

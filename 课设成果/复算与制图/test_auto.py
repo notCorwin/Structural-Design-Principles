@@ -194,6 +194,21 @@ class Recalculation(unittest.TestCase):
         self.execute("beam.py",expect_error="没有兼顾")
         self.assertEqual(before,self.data.read_bytes())
 
+    def test_single_source_and_wysiwyg_fields(self):
+        db = self.calculate()
+        self.assertEqual(db["项目"]["school"], self.source["meta"]["school"])
+        self.assertEqual(db["项目"]["department"], self.source["meta"]["department"])
+        self.assertAlmostEqual(db["构造"]["d7_max"], 6.365701134, places=6)
+        self.assertEqual(db["挠度"]["quarter_factor"], 0.75)
+        self.assertEqual(db["题设与组合"]["gammaL"], 1.0)
+        self.assertGreaterEqual(len(db["起吊弯矩曲线"]["full"]), 200)
+        self.assertGreaterEqual(len(db["起吊弯矩曲线"]["end"]), 100)
+        # 校验由同一数据动态生成的说明与核查记录包含当前校验码及实算值
+        import guide as guide_mod
+        rec = guide_mod.audit_record(db, self.src)
+        self.assertIn(f"{db['起吊主拉']['zero']:.2f} mm", rec)
+        self.assertIn(f"{db['构造']['d7_max']:.2f}", rec)
+
     def test_publish_rollback(self):
         target = self.src.parent
         stage = self.root/"temporary"

@@ -16,13 +16,21 @@
   let faint=(paint:rule,thickness:.5pt,dash:"dashed")
   let curvepen=1.4pt+accent
   let resist=1.25pt+ink
-  for h in (0,geo.h) {seg(X(0),H(h),X(geo.H),H(h),pen:.6pt+gray)}
+  for h in (0,geo.h) {seg(X(-geo.a),H(h),X(geo.H),H(h),pen:.6pt+gray)}
+  seg(X(-geo.a),H(0),X(-geo.a),H(geo.h),pen:.6pt+gray)
   for u in (0,geo.H) {seg(X(u),H(0),X(u),Y(ymax + 20),pen:faint)}
-  seg(X(0),H(geo.h/2),X(geo.H),H(geo.h/2),pen:faint)
-  for a in bar.rise.slice(0,support.k) {seg(X(0),H(geo.h - a),X(geo.H),H(geo.h - a),pen:.55pt+ink)}
+  seg(X(-geo.a),H(geo.h/2),X(geo.H),H(geo.h/2),pen:faint)
+  seg(X(bar.first - geo.a),H(bar.top),X(geo.H),H(bar.top),pen:.55pt+ink)
+  for (rad,a) in ((bar.r1,bar.rise.at(0)),(bar.r2,bar.rise.at(1))) {
+    let xu = bar.endxc - rad
+    seg(X(xu),H(bar.endtop),X(xu),H(bar.endyc),pen:.55pt+ink)
+    seg(X(xu),H(bar.endyc),X(bar.endxc),H(geo.h - a),pen:.55pt+ink)
+    seg(X(bar.endxc),H(geo.h - a),X(geo.H),H(geo.h - a),pen:.55pt+ink)
+  }
   let prev=0
   for r in bars {
     let steel=if r.layer>0 {.95pt+ink}else{(paint:accent,dash:"dashed",thickness:.85pt)}
+    seg(X(r.start),H(r.ytop),X(r.up),H(r.ytop),pen:steel)
     seg(X(r.up),H(r.ytop),X(r.low),H(r.y),pen:steel)
     if r.layer>0 {
       seg(X(r.low),H(r.y),X(geo.H),H(r.y),pen:.55pt+ink)
@@ -33,6 +41,8 @@
       seg(X(prev),Y(ma),X(r.cross),Y(ma),pen:resist)
       seg(X(r.cross),Y(ma),X(r.low),Y(mb),pen:resist)
       prev=r.low
+    }else{
+      seg(X(r.low),H(r.y),X(r.stop),H(r.y),pen:steel)
     }
     tag(X(r.up) - 2.3mm,0mm,r.id,col:if r.layer>0 {ink}else{accent},size:8.2pt)
   }

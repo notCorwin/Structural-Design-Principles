@@ -9,8 +9,8 @@ import sys
 from tempfile import TemporaryDirectory, NamedTemporaryFile
 from zipfile import ZIP_DEFLATED, ZipFile, is_zipfile
 
-from guide import guide
-from project import (DOCUMENTS, GUIDE, ROOT, SOURCES, assignment, select,
+from guide import guide, audit_record
+from project import (AUDIT, DOCUMENTS, GUIDE, ROOT, SOURCES, TASK, assignment, select,
                      check_archive, release_files, read_data)
 
 
@@ -55,11 +55,13 @@ def replace_bytes(path, content):
         temp.unlink(missing_ok=True)
 
 
-def publish(stage, package, target, archive):
+def publish(stage, package, target, archive, extra=None):
     files = release_files(stage)
     updates = {target / file.relative_to(stage): file for file in files.values()
                if file.name not in SOURCES}
     updates[archive] = package
+    if extra:
+        updates.update(extra)
     # 只替换生成文件。原始题设、程序、排版源文件和其他个人文件一律保留。
     backup = {}
     try:
@@ -97,10 +99,16 @@ def update():
         stage, package = Path(work)/"课设成果", Path(work)/name
         build(stage, package)
         # 如计算期间输入或源文件又发生了变化，避免用旧内容覆盖新成果。
-        read_data(stage / ROOT.name)
+        staged_data = read_data(stage / ROOT.name)
         if any((ROOT/name).read_bytes() != (stage/ROOT.name/name).read_bytes() for name in SOURCES):
             raise ValueError("生成期间源文件发生变化，请重新执行复算")
-        publish(stage, package, target, archive)
+        extra = {}
+        course_dir = target.parent
+        if (course_dir / "AGENTS.md").is_file() and (course_dir / TASK).is_file():
+            audit_stage = Path(work) / AUDIT
+            audit_stage.write_text(audit_record(staged_data, stage / ROOT.name), encoding="utf-8")
+            extra[course_dir / AUDIT] = audit_stage
+        publish(stage, package, target, archive, extra=extra)
     print("正式成果已更新", target)
     print("同步更新压缩包", archive)
 

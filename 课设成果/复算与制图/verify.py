@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import argparse
 from pathlib import Path
 
-from project import ROOT, BOOK, CAD, MOMENT, PLAN, SCORE, GUIDE, read_data, select, check_archive, release_files
-from guide import guide
+from project import (ROOT, BOOK, CAD, MOMENT, PLAN, SCORE, GUIDE, AUDIT, TASK,
+                     read_data, select, check_archive, release_files)
+from guide import guide, audit_record
 
 OUT = ROOT.parent
 db = read_data()
@@ -225,7 +226,13 @@ def support():
     def Mlift(s):
         return lift.R*max(s-lift.lift,0)/1000-lift.qk*(s/1000)**2/2
     zero_s=zero(Mlift,lift.lift,length0/2)
+    eq(cfg.d7_max, (projection - db["题设与组合"]["cover_min"]) / (20 + 10.5 * (sqrt(2) - 1)), "N7 最大允许直径")
     eq(lift.zero,zero_s,"起吊弯矩零点")
+    for branch in ("full", "end"):
+        pts = db["起吊弯矩曲线"][branch]
+        check(len(pts) >= 50, f"起吊弯矩曲线 {branch} 采样点不足")
+        for s_mm, mval in pts:
+            eq(mval, Mlift(min(s_mm, length0 - s_mm)), f"起吊弯矩曲线 {branch} s={s_mm}")
     eq(lift.margin,projection+tip-zero_s,"N3 上直段正弯矩区余量")
     check(Mlift(projection+tip)>0,"N3 端头进入负弯矩区")
     check(len(db["端部锚固"])==len(db["弯筋"]),"弯筋锚固记录不全")
@@ -471,7 +478,8 @@ def service():
                             ('S0',S),('B',1/invB),('wl',dq+dG),('wg',dG)]:
                 eq(r[key],val,key)
             eq(r['r'],rr);eq(r['limit'],span/600);eq(r['threshold'],span/1600)
-            eq(r['adopt'],round(r['cam'],1));eq(r['quarter'],round(.75*r['adopt'],1))
+            eq(r['quarter_factor'], 0.75, '四分点抛物线系数')
+            eq(r['adopt'],round(r['cam'],1));eq(r['quarter'],round(r['quarter_factor']*r['adopt'],1))
             check(dq<=span/600 and need==r['need'] and r['cracked']==(Mf>Mcr),'挠度或预拱度')
             results.append(f'正常使用  5 段裂缝、虚功积分核挠度。活载 {dq:.3f} mm，计算预拱度 {r["cam"]:.3f} mm')
         else:
@@ -545,6 +553,131 @@ def quantities():
     check([v-u for u,v in zip(stations,stations[1:])]==[sv.sv1]*n1+[sv.sv2]*(2*n2)+[sv.sv1]*n1,'箍筋布置')
     results.append(f'材料  {len(steel)} 个编号、{len(db["数量"]["分规格"])} 种规格及 {len(stations)} 道箍筋。质量 {sum(masses.values()):.2f} kg，{info["concrete"]} {db["数量"]["混凝土m3"]:.5f} m³')
     return length
+
+
+def wysiwyg_closure():
+    """逐项核对计算书书面代入值：仅用正文印出的中间位数代入书面公式，结果须与印出终值末位一致。"""
+    def match(val, exact, nd, name):
+        a, b = f"{val:.{nd}f}", f"{exact:.{nd}f}"
+        check(a == b, f"书面公式闭合偏差 {name}：印出中间值代入得 {a}，终值为 {b}")
+    R = round
+    tr, mid, sup = db["初选"], db["正截面"]["6"], db["正截面"]["2"]
+    det, df, neg = db["保护层与净距"], db["挠度"], db["起吊负弯矩"]
+    lmid = db["起吊正弯矩"][-1]
+    inc = next(r for r in db["斜截面"] if r["label"] == "h/2")
+    n3 = main[0]
+    As6_3 = R(mid["As"], 3)
+    n6 = R(mat.n, 6)
+    # 2.1 & 2.2
+    tx = tr["h0"] - sqrt(tr["h0"]**2 - 2*R(Mu0, 4)*1e6/(mat.fcd*effective))
+    match(tx, tr["x"], 4, "2.1 试配 x")
+    match(mat.fcd*effective*R(tr["x"], 4)/mat.fs, tr["As"], 2, "2.1 试配 As")
+    match(mat.fs*As6_3*1e-3, db["控制值"]["force"], 2, "2.2 fsd*As")
+    match(mat.fs*As6_3/(mat.fcd*effective), mid["x"], 3, "2.2 x")
+    match(R(mid["x"], 3)/mid["h0"], mid["xi"], 4, "2.2 xi")
+    match(mat.fs*As6_3*(mid["h0"] - R(mid["x"], 3)/2)*1e-6, mid["Mu"], 2, "2.2 Mu")
+    match(As6_3/(web*mid["h0"])*100, mid["p"], 4, "2.2 rho_跨中")
+    match(R(sup["As"], 2)/(web*R(sup["h0"], 1))*100, sup["p"], 4, "2.2 rho_支点")
+    match(0.004*det["overwidth"]*(edge + R(det["inner"], 2))/2, det["required"], 2, "2.2 A_需")
+    # 3.1 & 3.2
+    Vp3, Vcs3 = R(sv.Vprime, 3), R(sv.Vcs0, 3)
+    Asv3 = R(cfg.Asv, 3)
+    match(sv.xi*Vp3, sv.Vcs0, 3, "3.1 V'_cs")
+    match((1 - sv.xi)*Vp3, sv.Vsb0, 3, "3.1 V'_sb")
+    sv_calc = (db["计算系数"]["sv_factor"]*1e-6*sv.alpha**2*(2 + 0.6*R(sup["pc"], 4))*sqrt(mat.fcu)
+               *Asv3*mat.fv*web*R(sup["h0"], 1)**2 / (db["题设与组合"]["g0"]*Vcs3)**2)
+    match(sv_calc, sv.svmax, 2, "3.1 s_{v,max}")
+    match(Asv3/(web*sv.sv2)*100, sv.rho*100, 4, "3.1 rho_sv")
+    sh0 = db["剪力分配"][0]
+    match(max(0, Vp3 - Vcs3), sh0["V"], 3, "3.2 V_{sb,1}")
+    match(R(sh0["V"], 3)/(0.75e-3*mat.fs*sin(pi/4)), sh0["need"], 2, "3.2 A_{sb,1}")
+    # 3.4 & 3.5
+    match(R(n3["up"], 1) - R(n3["cut"], 2) - n3["legs"], n3["start"], 2, "3.4 N3 u_端")
+    match(R(det["end_axis"], 2) - (cfg.do + cfg.od7)/2, det["end_gap"], 2, "3.4 s_净")
+    for tag, step in (("首轮", inc["trace"][0]), ("终轮", inc["trace"][-1])):
+        m_c = 1e3*R(step["M"], 4)/(R(step["V"], 4)*R(step["h0"], 1))
+        match(m_c, step["m"], 4, f"3.5 {tag} m")
+        match(0.6*min(3, R(step["m"], 4))*R(step["h0"], 1), step["C"], 2, f"3.5 {tag} C")
+    vcs_c = 0.45e-3*sv.alpha*web*R(inc["h0"], 1)*sqrt((2 + 0.6*R(inc["p"], 4))*sqrt(mat.fcu)*R(sv.rho, 6)*mat.fv)
+    match(vcs_c, inc["Vcs"], 2, "3.5 V_cs")
+    match(0.75e-3*mat.fs*R(inc["Asb"], 2)*sin(pi/4), inc["Vsb"], 2, "3.5 V_sb")
+    match(R(inc["Vcs"], 2) + R(inc["Vsb"], 2), inc["Vu"], 2, "3.5 V_u")
+    # 4.1 & 4.2
+    match(n6*As6_3, db["控制值"]["transformed"], 2, "4.1 n*As")
+    nAs2 = R(db["控制值"]["transformed"], 2)
+    match((nAs2 + (effective - web)*hf0)/web, lmid["aa"], 3, "4.1 a")
+    match((2*nAs2*mid["h0"] + (effective - web)*hf0**2)/web, lmid["bb"], 2, "4.1 b_1")
+    match(sqrt(R(lmid["aa"], 3)**2 + R(lmid["bb"], 2)) - R(lmid["aa"], 3), lmid["x"], 3, "4.1 x_0")
+    xmid3 = R(lmid["x"], 3)
+    Imid_c = (effective*xmid3**3 - (effective - web)*(xmid3 - hf0)**3)/3 + nAs2*(mid["h0"] - xmid3)**2
+    match(Imid_c/1e10, lmid["I"]/1e10, 5, "4.1 I_cr")
+    Imid_p = R(lmid["I"]/1e10, 5)*1e10
+    Mpos3 = R(lift.Mpos, 3)
+    match(Mpos3*1e6*xmid3/Imid_p, lmid["sc"], 2, "4.2.1 sigma_c")
+    match(n6*Mpos3*1e6*(mid["h0"] - xmid3)/Imid_p, lmid["ss"], 2, "4.2.1 sigma_s")
+    match(n6*Mpos3*1e6*(bottom - xmid3)/Imid_p, lmid["sb"], 2, "4.2.1 sigma_N1")
+    As9_3 = R(cfg.As9, 3)
+    match(n6*As9_3, neg["nAs"], 2, "4.2.2 n*As9")
+    nAs9_2 = R(neg["nAs"], 2)
+    htop = R(depth - cfg.top, 1)
+    match(sqrt((nAs9_2/web)**2 + 2*nAs9_2*htop/web) - nAs9_2/web, neg["x"], 2, "4.2.2 x_0")
+    xneg2 = R(neg["x"], 2)
+    Ineg_c = web*xneg2**3/3 + nAs9_2*(htop - xneg2)**2
+    match(Ineg_c/1e9, neg["I"]/1e9, 4, "4.2.2 I_cr")
+    Ineg_p = R(neg["I"]/1e9, 4)*1e9
+    Mneg6 = R(abs(neg["M"]), 6)
+    match(Mneg6*1e6*xneg2/Ineg_p, neg["sc"], 4, "4.2.2 sigma_c")
+    match(n6*Mneg6*1e6*(htop - xneg2)/Ineg_p, neg["ss"], 4, "4.2.2 sigma_N9")
+    match(n6*Mneg6*1e6*(R(neg["h13"], 1) - xneg2)/Ineg_p, neg["sb"], 4, "4.2.2 sigma_N13")
+    match(mid["h0"] - xmid3/3, lift.zmin, 2, "4.2.4 z_min")
+    match(R(lift.Vt, 3)*1e3/(web*R(lift.zmin, 2)), lift.tau, 3, "4.2.4 tau")
+    match(0.75*mat.fvk*Asv3/(web*sv.sv2), lift.taus, 3, "4.2.4 tau_sv")
+    # 5.1 - 5.3
+    C2_5 = R(db["题设与组合"]["C2"], 5)
+    for row in db["裂缝"]:
+        rho_u = R(row["rho_used"], 5) if row["rho_used"] == row["rho"] else R(row["rho_used"], 2)
+        sig3 = R(row["sig"], 3)
+        for cov, key in zip(covers, ("w", "nom")):
+            wc = C2_5*sig3*(R(cov, 1) + R(1.3*cfg.d, 1))/(mat.Es*(0.36 + 1.7*rho_u))
+            match(wc, row[key], 5, f"5.3 k={row['k']} {key}")
+    # 6.1 & 6.2
+    match((n6 - 1)*As6_3, df["steel"], 2, "6.1 dAs")
+    dAs2 = R(df["steel"], 2)
+    A_b, A_f = web*depth, (flange - web)*hf0
+    match(A_b + A_f + dAs2, df["area"], 2, "6.1 A_0")
+    A02 = R(df["area"], 2)
+    match((A_b*depth/2 + A_f*hf0/2 + dAs2*mid["h0"])/A02, df["y"], 3, "6.1 y_0")
+    y3 = R(df["y"], 3)
+    I0_c = web*depth**3/12 + A_b*(depth/2 - y3)**2 + (flange - web)*hf0**3/12 + A_f*(y3 - hf0/2)**2 + dAs2*(mid["h0"] - y3)**2
+    match(I0_c/1e11, df["I0"]/1e11, 6, "6.1 I_0")
+    S0_c = (flange*y3**2 - (flange - web)*(y3 - hf0)**2)/2
+    match(S0_c/1e8, df["S0"]/1e8, 5, "6.1 S_0")
+    I0_p, S0_p = R(df["I0"]/1e11, 6)*1e11, R(df["S0"]/1e8, 5)*1e8
+    match(I0_p/(depth - y3)/1e8, df["W0"]/1e8, 5, "6.1 W_0")
+    W0_p = R(df["W0"]/1e8, 5)*1e8
+    match(2*S0_p/W0_p, df["gamma"], 5, "6.1 gamma")
+    match(R(df["gamma"], 5)*mat.ftk*W0_p*1e-6, df["Mcr"], 2, "6.1 M_cr")
+    match(0.95*mat.Ec*I0_p/1e15, df["B0"]/1e15, 5, "6.2 B_0")
+    Icr6_p = R(df["I"]/1e10, 5)*1e10
+    match(mat.Ec*Icr6_p/1e15, df["Bcr"]/1e15, 5, "6.2 B_cr")
+    match((R(df["Mcr"], 2)/R(Mf, 2))**2, df["r"], 5, "6.2 r")
+    B0_p, Bcr_p, r5 = R(df["B0"]/1e15, 5), R(df["Bcr"]/1e15, 5), R(df["r"], 5)
+    match(B0_p/(r5 + R(df["one_minus_r"], 5)*B0_p/Bcr_p), df["B"]/1e15, 5, "6.2 B")
+    B_p = R(df["B"]/1e15, 5)*1e15
+    match(5*R(Mf, 2)*1e6*span**2*df["eta"]/(48*B_p), df["wl"], 3, "6.2 w_l")
+    wl3 = R(df["wl"], 3)
+    match(wl3*base/R(Mf, 2), df["wg"], 3, "6.2 w_G")
+    wg3 = R(df["wg"], 3)
+    match(wl3 - wg3, df["wq"], 3, "6.2 w_Q")
+    match(wg3 + 0.5*R(df["wq"], 3), df["cam"], 3, "6.2 f_0")
+    # 7.1 & 7.2
+    lt4, ls3, la3 = R(n3["cut"], 4), R(n3["oblique"], 3), R(n3["arcs"], 3)
+    match(sqrt(2)*R(n3["D"], 1) - 2*lt4, n3["oblique"], 3, "7.1 N3 l_s")
+    match(span - 2*(n3["low"] + lt4) + 2*(n3["legs"] + ls3 + la3), n3["length"], 2, "7.1 N3 L_3")
+    match(2*R(n3["length"], 2)*R(steel[2]["unit"], 6)/1000, steel[2]["kg"], 2, "7.2 m_3")
+    for row in db["数量"]["分规格"]:
+        match(R(row["lm"], 3)*R(row["unit"], 6), row["kg"], 2, f"7.2 分规格 {row['mat']} d{row['d']}")
+    results.append("书面闭合  第 2～7 节全部书面公式与表格按印出中间位数代入均逐位闭合")
 
 
 def cad_support(bars):
@@ -778,19 +911,19 @@ def documents():
         3:[info['teacher'],info['week'],info['cohort'].replace('-','—'),*raw_geo[1:]],
         4:[*raw_load[2:8],info['main'],info['concrete'],info['grade'],info['env']],
         9:[*raw_load[2:8],f'{Mu0:.4f}',*fmt(Mf,Mq)],
-        10:[*fmt(db['初选']['As'],As(6)),f"{cover['tie_gap']:.1f}",f'{cfg.z-cfg.do/2:.1f}',int(effective)],
+        10:[*fmt(db['初选']['As']),f"{As(6):.3f}",f"{cover['tie_gap']:.1f}",f'{cfg.z-cfg.do/2:.1f}',int(effective)],
         11:[*fmt(capacity(6),cover['waist'],cover['waist_end']),f"{cover['net']:.1f}"],
-        12:[*fmt(sv.Vmax,sv.Vcs0,sv.svmax),len(db['箍筋站位'])],
-        13:[f"{r['low']:.1f}" for r in db['弯筋']]+[f"{db['自动验算']['overlap']['value']:.1f}"],
+        12:[*fmt(sv.Vmax,sv.svmax),f"{sv.Vcs0:.3f}",len(db['箍筋站位'])],
+        13:[f"{r['low']:.1f}" for r in db['弯筋']]+[f"{db['自动验算']['overlap']['value']:.1f}",f"{cfg.d7_max:.2f}"],
         14:fmt(Mu0,*[capacity(k) for k in range(2,7)]),
         15:fmt(*[r['reserve'] for r in db['弯点检查']],main[0]['start'],cover['end_axis'],cover['end_gap']),
         16:fmt(sv.Vfloor,sv.dense,*[r['Vu'] for r in db['斜截面']]),
-        17:[f'{lift.qk:.4f}',f'−{abs(lift.Mneg):.6f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}',f'{lift.zero:.2f}',f'{lift.margin:.2f}'],
-        18:[*fmt(db['起吊正弯矩'][-1]['sb'],cfg.As9,neg['x'],neg['nAs'],neg['Mcr_top']),f"{neg['I']/1e9:.5f}",
+        17:[f'{lift.qk:.4f}',f'−{abs(lift.Mneg):.6f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}',f'{lift.zero:.2f}',f'{lift.margin:.2f}',f'{mat.n:.6f}'],
+        18:[*fmt(db['起吊正弯矩'][-1]['sb'],neg['x'],neg['nAs'],neg['Mcr_top']),f"{cfg.As9:.3f}",f"{neg['I']/1e9:.4f}",
             'N9','N13',f"{neg['h13']:.1f}",f"{depth-root}",*[f"{neg[key]:.4f}" for key in ('sc','ss','sb')],
             f'{lift.tau:.3f}']+([f'{lift.taus:.3f}'] if db['控制值']['tie_check'] else []),
-        19:[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}",location+'控制',*fmt(cr['u'])],
-        20:fmt(df['Mcr'],df['y'],df['x']),
+        19:[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}",location+'控制',*fmt(cr['u']),f"{cr['sig']:.3f}"],
+        20:[*fmt(df['Mcr'],df['x']),f"{df['y']:.3f}"],
         21:[f"{df['wq']:.3f}"]+([f"{df['cam']:.3f}",df['adopt'],df['quarter']] if df['need'] else ['无需设预拱度']),
         22:[*fmt(amount['总kg'],*amount['分级质量kg'].values()),f"{amount['混凝土m3']:.5f}"],
         23:[f"{cr['w']:.5f}",location+'控制','8.2','8.3',info['grade'],info['concrete']]
@@ -798,7 +931,7 @@ def documents():
         contains(read[2][p-1],values,f'计算书 PDF 第 {p} 页')
     contains(read[1][0],[info['grade'],info['concrete'],info['main'],f"序号 {info['group']}"],'评分表')
     for row in amount['分规格']:
-        spec=f"{row['mat']}{row['d']}{row['lm']:.3f}{row['unit']:.4f}{row['kg']:.2f}"
+        spec=f"{row['mat']}{row['d']}{row['lm']:.3f}{row['unit']:.6f}{row['kg']:.2f}"
         contains(read[2][21],[spec],'计算书钢筋规格汇总')
     for r in steel:
         row=(f"{r['id']}{r['name']}{r['mat']}{r['d']}{r['num']}"
@@ -812,7 +945,7 @@ def documents():
         contains(read[4][0],[f"{r['id']}{r['up']:.1f}{r['low']:.0f}{r['oblique']:.1f}{r['straight']:.1f}"],'S-01 弯筋表')
     contains(read[4][0],[f"N3 上端距支座中心 {main[0]['start']:.2f}"],'S-01 梁端尺寸')
     contains(read[3][0],['第 3.4 节',f'{Mu0:.4f}',*fmt(Mu0,M(half/2),Mu0/geo.mscale,capacity(6)/geo.mscale)],'M-01')
-    contains(read[4][0],['第 8.2 节',df['adopt'],df['quarter'],*fmt(amount['总kg']),
+    contains(read[4][0],['第 8.2 节',f"4Φ{cfg.d:g} + 2Φ{cfg.d7:g} 弯弧",'N9、N7',df['adopt'],df['quarter'],*fmt(amount['总kg']),
                          info['className'],info['teacher'],info['grade'],info['concrete']],'S-01')
     results.append(f'PDF  {len(read)} 份共 {sum(map(len,read.values()))} 页，身份、幅面、目录、书签、各页关键值和钢筋表一致')
     results.append(f'M-01  图幅与网格均为 500 × 350 mm，逐格 1 mm。校准尺 100 mm，半跨 {half/geo.xscale:g} mm，梁高 {depth/geo.xscale:g} mm')
@@ -830,9 +963,14 @@ def main_check():
     service()
     length=quantities()
     if not args.numbers:
+        wysiwyg_closure()
         cad(length)
         documents()
         check((OUT/GUIDE).read_text(encoding="utf-8")==guide(db),"使用说明需要重新生成")
+        course_dir = OUT.parent
+        if (course_dir / "AGENTS.md").is_file() and (course_dir / TASK).is_file():
+            check((course_dir / AUDIT).read_text(encoding="utf-8") == audit_record(db, ROOT),
+                  "课设成果核查记录需要重新生成")
         manifest=set(release_files(OUT).values())
         for folder,pattern in ((ROOT,"*.typ"),(ROOT/"插图","*.pdf"),(OUT,"*.dxf")):
             check(set(folder.glob(pattern))=={p for p in manifest if p.parent==folder and p.match(pattern)},
