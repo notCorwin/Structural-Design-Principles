@@ -41,7 +41,7 @@
   tag(6mm,27mm,"支座")
   tag(128mm,27mm,"跨中")
   tag(85mm,27mm,str(int(geo.H))+" mm")
-  tag(140mm,32mm,"M / kN·m")
+  tag(140mm,32mm,[$M$ / (kN·m)])
   for (k,f) in levels {
     if f.inter!=none {
       seg(X(f.inter),Y(f.Mu),X(geo.H),Y(f.Mu),pen:faint)

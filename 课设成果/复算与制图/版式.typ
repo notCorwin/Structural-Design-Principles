@@ -36,7 +36,7 @@
  set par(leading:9.5pt,spacing:9pt,justify:true,linebreaks:"optimized")
  set enum(indent:.1em,body-indent:.6em,spacing:6.6pt)
  set list(indent:.1em,body-indent:.6em,spacing:6.6pt)
- show math.equation: set text(font:("STIX Two Math","Source Han Sans"),size:11.65pt)
+ show math.equation: set text(font:("STIX Two Math","Source Han Sans"))
  show math.equation.where(block:true): set block(above:7.5pt,below:7.5pt)
  show heading.where(level:1): it => block(above:0pt,below:12pt)[#sans(it.body,sz:17.8pt,b:true)]
  show heading.where(level:2): it => block(above:17pt,below:10pt)[#sans(it.body,sz:12pt,b:true,color:accent)]

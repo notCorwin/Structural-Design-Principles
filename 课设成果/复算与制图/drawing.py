@@ -867,7 +867,7 @@ def bookfigures():
     S.line(13,58,161,58,.27,DK);S.arrow(161,58,0,2)
     S.line(13,58,13,2.5,.25,DK);S.arrow(13,2.5,-90,2)
     S.line(13,sy(V0),sx(H),sy(Vc),.46,BL)
-    S.text(1,3.8,'V/kN',2.96,'l',DK,True)
+    S.text(1,3.8,'V / kN',2.96,'l',DK,True)
     S.text(14.5,4.8,f'{V0:.2f}',2.98,'l',DK)
     for uu,yy in [(h/2,Vprime),(usplit,Vcs0),(ucon,Vlim),(H,Vc)]:S.line(sx(uu),sy(yy),sx(uu),58,.18,ST,(2,.8))
     for val,st in [(Vcs0,usplit),(Vlim,ucon)]:
@@ -875,14 +875,17 @@ def bookfigures():
     S.text(sx(H)+1.2,sy(Vc)-4.5,f'{Vc:.2f}',2.92,'r',BL)
     S.text(sx(h/2)-1.6,13.8,'V′',3.06,'r',RED,bg=True)
     S.lead((sx(h/2+.3*(usplit-h/2)),sy(Vcs0+.44*(Vprime-Vcs0))),(39,5.7),75,f'分给斜筋 {Vprime-Vcs0:.2f} kN',2.96,'r',RED)
-    S.text(73,28.8,f'Vcs 分配线 {Vcs0:.2f}',3.13,col=CY)
-    S.lead((sx(usplit),sy(Vcs0)),(46,28.8),57,'',2.5,'l',CY)
-    S.text(88,36.2,f'构造界限 {Vlim:.2f}',3.1,col=CY,bg=WHITE)
+    # 分配值 V′ 的 cs 下标与计算书一致，区别于斜截面抗力 V_cs。
+    S.lead((sx(usplit),sy(Vcs0)),(44,29.5),53,'',2.5,'l',CY)
+    x_label=55+S.text(55,29.5,'V′',3.25,'l',CY)
+    x_label+=S.text(x_label-.4,30.45,'cs',2.38,'l',CY)
+    S.text(x_label+.6,29.5,f'= {Vcs0:.2f} kN',3.13,'l',CY)
+    S.text(81,sy(Vlim),f'构造界限 {Vlim:.2f} kN',3.1,col=CY,bg=WHITE)
     S.text(133.5,52,'可按构造配箍',2.88,col=MUT)
     for pos in (0,h/2,usplit,H/2,ucon,H):
         t=f'{pos:.1f}' if pos in (usplit,ucon) else f'{pos:g}'
         S.text(sx(pos)+(.85 if pos==usplit else 0),62.3,t,2.63)
-    S.text(164,66.6,'u/mm',2.65,'r')
+    S.text(164,66.6,'u / mm',2.65,'r')
     S.finish()
 
     S=new('04-bend',55,'弯折点、切点与梁轴定位')
@@ -1020,4 +1023,3 @@ def bookfigures():
     S.finish()
 if __name__=='__main__':
     paper();graph();bookfigures()
-
