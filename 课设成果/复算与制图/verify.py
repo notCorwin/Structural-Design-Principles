@@ -717,11 +717,46 @@ def cad(length):
     auditor=doc.audit()
     check(not auditor.errors and not auditor.fixes,'CAD 文件需修复')
     check(doc.units==4,'模型未使用 mm')
+    check(doc.header.get('$TILEMODE')==0,'DXF 应默认打开 S-01 A3 打印布局')
+    ds=doc.dimstyles.get('TBEAM_MM')
+    eq(ds.dxf.dimlfac,1.0,'TBEAM_MM 标注比例因子')
+    check(ds.dxf.dimdsep==ord('.'),'TBEAM_MM 小数点分隔符')
     page=doc.layouts.get('S-01 A3')
     props=page.dxf_layout.dxf
     eq(props.paper_width,420);eq(props.paper_height,297)
     eq(props.scale_numerator,props.scale_denominator)
     m=doc.modelspace()
+    for name,lo in (('Model',m),('S-01 A3',page)):
+        check(len(list(lo.query('WIPEOUT')))==0,f'DXF {name} 不应含 WIPEOUT 遮罩')
+        ltypes={e.dxf.linetype for e in lo.query('LINE') if e.dxf.hasattr('linetype')}
+        check({'CENTER2','DASHED2'}<=ltypes,f'DXF {name} 应使用原生 CENTER2/DASHED2 线型')
+    # 核验 S-01 A3 内图框严格满足 GB 50162 / GB/T 50001 A3（左 25、上右下各 5 -> 390×287 mm）
+    frame_ok=False
+    for pl in page.query('LWPOLYLINE'):
+        if pl.dxf.layer=='S-FRAME' and pl.closed:
+            xs=sorted({round(pt[0],2) for pt in pl.get_points()})
+            ys=sorted({round(pt[1],2) for pt in pl.get_points()})
+            if xs==[25.0,415.0] and ys==[5.0,292.0]:
+                frame_ok=True
+    check(frame_ok,'DXF S-01 A3 内图框未符合 GB A3（25/5/5/5）')
+    # 核验模型空间与布局空间全部关联 DIMENSION 实体文本：无 100 倍误差、无逗号小数点、关键尺寸齐全
+    def dim_texts(lo):
+        out=[]
+        for dim in lo.query('DIMENSION'):
+            blk=doc.blocks.get(dim.dxf.geometry)
+            out.extend(e.dxf.text for e in blk if e.dxftype() in ('TEXT','MTEXT'))
+        return out
+    m_dims=dim_texts(m); p_dims=dim_texts(page)
+    check(len(m_dims)>=50 and len(p_dims)>=40,'DXF 关联尺寸标注数量不足')
+    check(all(',' not in t for t in m_dims+p_dims),'DXF 尺寸标注不应含欧洲逗号小数点')
+    for bad in (str(length0*100),str(depth*100),str(flange*100),str(web*100)):
+        check(bad not in m_dims and bad not in p_dims,f'DXF 尺寸标注存在 100 倍换算错误：{bad}')
+    for req in (str(length0),str(depth),str(flange),str(web),str(edge),str(root),f'{projection:g}',f'{cfg.first:g}'):
+        check(req in m_dims and req in p_dims,f'DXF 缺少关联尺寸标注：{req}')
+    for req in (f'{cfg.endleg:g}',f'{cfg.zerox:g}',f'{cfg.stH:g}',f'{cfg.stW:g}'):
+        check(req in m_dims,f'DXF 模型大样缺少关联尺寸标注：{req}')
+    for req in (f'{web/2-cfg.z:g}',f'{2*cfg.z:g}',f'{cfg.a1:g}'):
+        check(req in p_dims,f'DXF A3 下缘详图缺少关联尺寸标注：{req}')
     ids=Counter()
     end_bars={3:[],7:[]}
     maxerror=0.
@@ -755,7 +790,7 @@ def cad(length):
     check(ties==db['箍筋站位'],'DXF 箍筋站位')
     labels=Counter(t.dxf.text for t in page.query('TEXT'))
     for r in steel:
-        for s in (r['id'],f"{r['kg']:.2f}",f"{r['lm']:.3f}",f"{r['length']/1000:.3f}"):
+        for s in (r['id'],f"{r['kg']:.2f}",f"{r['lm']:.3f}",f"{r['length']/1000:.3f}",f"{r['unit']:.4f}"):
             check(s in labels,'CAD 钢筋表缺少 '+s)
     check(any(f"{db['数量']['总kg']:.2f} kg" in z for z in labels),'CAD 质量合计')
     for layout in (m,page):
@@ -767,7 +802,7 @@ def cad(length):
                 if ent.dxf.layer=='S-MESH' and abs(ent.dxf.center.y+2850+cfg.wing_top)<1e-5)
     check(mesh==[x-projection for x in cfg.wing_stations],'DXF 翼板横筋站位')
     results.append(f'DXF  {sum(ids.values())} 条带编号中心线，含所有 14 种大样。最大净长差 {maxerror:.1e} mm，审计无错误或修复')
-    results.append(f'DXF  1∶1 毫米模型、{len(ties)} 道箍筋、A3 1∶1 布局和材料表均已核对')
+    results.append(f'DXF  1∶1 模型（{len(m_dims)} 处关联标注）与 A3 布局（{len(p_dims)} 处关联标注、GB 图框、零 WIPEOUT）及 {len(ties)} 道箍筋均已核对')
 
 def split_sections(pages, toc):
     """按实际 PDF 书签与一级标题切分封面与正文各节，不依赖固定页码。"""
@@ -976,17 +1011,18 @@ def documents():
         contains(book_sec['7'],[spec],'计算书钢筋规格汇总')
     for r in steel:
         row=(f"{r['id']}{r['name']}{r['mat']}{r['d']}{r['num']}"
-             f"{r['length']/1000:.3f}{r['lm']:.3f}{r['kg']:.2f}")
+             f"{r['length']/1000:.3f}{r['lm']:.3f}{r['unit']:.4f}{r['kg']:.2f}")
         contains(read[4][0],[row],'配筋图钢筋明细表')
     for no in (3,4):
         contains(read[no][0],[f"{r['low']:.1f}" if not r['layer'] else f"{r['low']:.0f}"
                               for r in db['弯筋']],'两图弯点里程')
     for r in main:
         contains(read[3][0],[f"2{r['id']}{r['up']:.1f}{r['cross']:.1f}{r['low']:.0f}"],'M-01 弯点表')
-        contains(read[4][0],[f"{r['id']}{r['up']:.1f}{r['low']:.0f}{r['oblique']:.1f}{r['straight']:.1f}"],'S-01 弯筋表')
+        contains(read[4][0],[f"2{r['id']}",f"{r['oblique']:.1f}",f"底直{r['straight']:.1f}(u={r['up']:.1f}/{r['low']:.0f})"],'S-01 弯筋大样')
     contains(read[4][0],[f"N3 上端距支座中心 {main[0]['start']:.2f}"],'S-01 梁端尺寸')
     contains(read[3][0],['第 3.4 节',f'{Mu0:.4f}',*fmt(Mu0,M(half/2),Mu0/geo.mscale,capacity(6)/geo.mscale)],'M-01')
     contains(read[4][0],['第 8.2 节',f"4Φ{cfg.d:g} + 2Φ{cfg.d7:g} 弯弧",'N9、N7',df['adopt'],df['quarter'],*fmt(amount['总kg']),
+                         str(edge),str(root),f'{projection:g}',f'{cfg.first:g}',f'{web/2-cfg.z:g}',f'{2*cfg.z:g}',str(web),
                          info['className'],info['teacher'],info['grade'],info['concrete']],'S-01')
     results.append(f'PDF  {len(read)} 份共 {sum(map(len,read.values()))} 页（计算书 {len(read[2])} 页），身份、幅面、目录、书签、各节关键值和钢筋表一致')
     results.append(f'M-01  图幅与网格均为 500 × 350 mm，逐格 1 mm。校准尺 100 mm，半跨 {half/geo.xscale:g} mm，梁高 {depth/geo.xscale:g} mm')
