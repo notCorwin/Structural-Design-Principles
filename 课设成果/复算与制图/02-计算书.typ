@@ -302,14 +302,45 @@ $ D=sqrt((#f(bar.z,0)-#f(bar.zaux,0))^2+#plane)=#fmt(detail.end_axis) " mm", qua
 
 #pagebreak()
 #head("3.5　斜截面抗剪复核")
+#[
+#set par(leading:6pt,spacing:5.5pt)
+#show math.equation.where(block:true): set block(above:5.4pt,below:5.4pt)
+#let steps=inc.trace
+#let start=steps.first()
+#let stop=steps.last()
+#let bisected=stop.at("bisected",default:false)
+#let crossed=main.filter(r=>start.t < r.low and r.low <= stop.t)
+#let factor=f(coef.proj_factor,1)
+#let limit=int(coef.m_cap)
+#let used(r)=if r.m>=coef.m_cap {limit}else{f(r.m,4)}
 
-#sub("1　斜截面投影长度")
+#sub("1　斜截面水平投影长度反算")
 
-下端里程为 $s$，上端为 $t$，投影长度为 $C$。同里程读取弯矩和剪力。
-$ m=(1000 M(t))/(V(t) h_(0)(t)), quad C=#f(coef.proj_factor,1) min(m,#int(coef.m_cap)) h_(0)(t), quad t=s+C。 $
-距支点 #f(inc.s,0) mm 处，初取 $C=#f(inc.initial,1)$ mm，$t=#f(inc.t0,1)$ mm。迭代得
-$ m=(1000 times #f(inc.M,2))/(#f(inc.V,2) times #f(inc.h0,1))=#f(inc.m,3) #cmp(inc.m,coef.m_cap) #int(coef.m_cap), quad C=#f(coef.proj_factor,1) times #if inc.m>=coef.m_cap {int(coef.m_cap)}else{f(inc.m_used,3)} times #f(inc.h0,1)=#f(inc.C,2) " mm"。 $
-#art("06-inclined","图 7　斜截面 AB 与 "+inc.hits.keys().join("、")+" 相交",w:72%)
+下端 B 距支座 $s=h/2=#f(inc.s,0)$ mm。由第 1.3 节取上端（里程 $t$）的内力，按 #link(code1+"#page=36")[式（5.2.10）] 计算。
+$ m=(1000 M(t))/(V(t) h_0(t)), quad C=#factor min(m,#limit) h_0(t), quad s'=t-C, quad t_("新")=s+C。 $
+初取 $C'=h_0(s)=#f(inc.initial,1)$ mm，$t_0=#f(inc.s,0)+#f(inc.initial,1)=#f(inc.t0,1)$ mm。首轮反算得
+$ m=(1000 times #f(start.M,4))/(#f(start.V,4) times #f(start.h0,1)) approx #f(start.m,4) #cmp(start.m,coef.m_cap) #limit, quad C=#factor times #used(start) times #f(start.h0,1) approx #fmt(start.C) " mm"。 $
+$ s'=#fmt(start.t)-#fmt(start.C)=#fmt(start.back) " mm" #cmp(start.back,inc.s) #f(inc.s,0) " mm", quad t_1=#f(inc.s,0)+#fmt(start.C)=#fmt(inc.s+start.C) " mm"。 $
+逐轮重取 $M$、$V$ 和 $h_0$，用未舍入值算至 $s'=s$。右表列出 $m$ 的原值，长度以 mm 计。
+#let rows=steps.enumerate().map(pair=>{
+  let (i,r)=pair
+  (if r.at("bisected",default:false) {"解"}else{str(i+1)},fmt(r.t),f(r.m,4),fmt(r.C),fmt(r.back))
+})
+#let visible=if rows.len()<=11 {rows}else{rows.slice(0,5)+(("…","…","…","…","…"),)+rows.slice(-5)}
+#grid(columns:(1fr,64mm),column-gutter:3mm,align:horizon,
+ [
+  #art("06-inclined","图 7　首轮反算 A′B′（虚线）与最终斜截面 AB（实线）")
+ ],[
+  #tab((.57fr,1.18fr,.97fr,1.18fr,1.06fr),(
+   ("轮",[$t$],[$m$],[$C$],[$s'$]),..visible
+  ),sz:8.6pt,pad:2.45pt,accent-row:visible.len(),al:(center,right,right,right,right))
+ ])
+#if bisected [后续按有效高度分段，用二分法求解。末行列出终值。]else if crossed.len()==1 [
+  #let bar-at-step=crossed.first()
+  第 #(steps.position(r=>r.t>=bar-at-step.low)+1) 轮，上端越过 #bar-at-step.id 下折点（#f(bar-at-step.low,0) mm），$h_0$ 由 #f(start.h0,1) 变为 #f(stop.h0,1) mm。第 #steps.len() 轮得
+]
+$ m=(1000 times #f(inc.M,2))/(#f(inc.V,2) times #f(inc.h0,1)) approx #f(inc.m,4) #cmp(inc.m,coef.m_cap) #limit, quad C=#factor times #used(stop) times #f(inc.h0,1) #if inc.m>=coef.m_cap {$=$}else{$approx$} #fmt(inc.C) " mm"。 $
+回代得 $s'=t-C=#fmt(inc.t)-#fmt(inc.C)=#fmt(stop.back) " mm"=s$。AB 与 #inc.hits.keys().join("、") 相交。
 
 #sub("2　抗剪承载力")
 
@@ -325,8 +356,9 @@ $ =#f(inc.Vcs,2) " kN", quad V_(s b)=#f(coef.shear_bar,2) times 10^(-3) times #f
  ("起算处","s","C","t",[$sum A_(s b)$],[$V_(c s)$],[$V_(s b)$],[$V_u$],[$V(t)$]),
  ..V.map(r=>
   (r.label,fmt(r.s,n:1),fmt(r.C),fmt(r.t),fmt(r.Asb),fmt(r.Vcs),fmt(r.Vsb),fmt(r.Vu),fmt(r.V)))
-),sz:9pt,pad:4.7pt,al:(center,right,right,right,right,right,right,right,right))
+),sz:9pt,pad:4.2pt,al:(center,right,right,right,right,right,right,right,right))
 #note[经 #V.len() 处验算，均有 $V_u>V(t)$。题设未给同一布载的成对内力。另取 $h_0=#f(middle.h0,0)$ mm、$P=#f(support.pc,4)$，不计斜筋，端部 $V_(c s)>=#f(shear.dense,2) #cmp(shear.dense,load.V0) #f(load.V0,2)$ kN，一般区 $V_(c s)>=#f(shear.Vfloor,2) #cmp(shear.Vfloor,shear.Vchange) #f(shear.Vchange,2)$ kN。]
+]
 
 #pagebreak()
 #head("4.1　吊装内力与跨中换算截面")

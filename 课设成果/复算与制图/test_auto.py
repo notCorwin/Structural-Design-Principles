@@ -55,11 +55,30 @@ class Recalculation(unittest.TestCase):
         self.assertLess(after["自动验算"]["crack"]["value"], before["自动验算"]["crack"]["value"])
         self.assertLess(after["挠度"]["wl"],before["挠度"]["wl"])
 
+    def test_projection_back_calculation(self):
+        db = self.calculate()
+        controls = db["斜截面"]
+        trace = next(r["trace"] for r in controls if r["label"] == "h/2")
+        self.assertEqual(len(trace), 11)
+        self.assertAlmostEqual(trace[0]["C"], 1656.213082, places=5)
+        self.assertAlmostEqual(trace[0]["back"], 527.986918, places=5)
+        self.assertAlmostEqual(trace[1]["t"], 2406.213082, places=5)
+        self.assertEqual([round(r["h0"], 1) for r in trace], [1418.4]*4 + [1402.6]*7)
+        self.assertLess(trace[-3]["m"], 3)
+        self.assertGreater(trace[-2]["m"], 3)
+        # 达到剪跨比上限时，投影已不变，但仍需用新上端回代一次。
+        self.assertEqual(trace[-2]["C"], trace[-1]["C"])
+        self.assertAlmostEqual(trace[-2]["back"], 748.51672, places=5)
+        self.assertAlmostEqual(trace[-1]["C"], 2524.68)
+        for r in controls:
+            self.assertAlmostEqual(r["trace"][-1]["back"], r["s"])
+
     def test_projection_and_stirrup_changes(self):
         # 回归工况覆盖投影方程慢收敛、截断系数切换和变箍分界移动。
         self.loads[2:8] = ["1052.83","139.25","963.47","808.60","489.25","131.81"]
         lower = self.calculate()
         self.assertLess(lower["斜截面"][0]["m"],lower["计算系数"]["m_cap"])
+        self.assertTrue(lower["斜截面"][0]["trace"][-1]["bisected"])
         self.loads[6] = "556.25"
         higher = self.calculate()
         self.assertGreater(higher["抗剪设计"]["uchange"],lower["抗剪设计"]["uchange"])

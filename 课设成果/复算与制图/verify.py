@@ -237,6 +237,31 @@ def resistance():
         check(row['Mr']>=row['Mu_only']-1e-5>=row['Md']-1e-5,'抵抗弯矩图不包络')
     results.append(f'内力与抗弯  5 级抗力、4 个交点。只计水平筋的最小余量 {min(flex):.2f} kN·m')
 
+def projection_trace(r,s):
+    """从控制里程和弯点分段独立计算每轮投影，核对反算下端及上端更新。"""
+    steps=r['trace']
+    check(bool(steps),'缺少斜截面反算记录')
+    eq(r['initial'],height(2+sum(s>=x for x in change)),'初估投影长度')
+    expected=s+r['initial']
+    eq(r['t0'],expected,'试定上端')
+    for i,row in enumerate(steps,1):
+        t=row['t']
+        if row.get('bisected'):
+            check(i==len(steps) and r['iterations']>=i-1,'分段求根应单列终值')
+        else:
+            eq(t,expected,'第 %d 轮上端'%i)
+        h0=height(2+sum(t>=x for x in change))
+        m=M(t)/(V(t)*h0/1000)
+        c=.6*min(m,3)*h0
+        for key,value in (('M',M(t)),('V',V(t)),('h0',h0),('m',m),('C',c),('back',t-c)):
+            eq(row[key],value,f"{r['label']} 第 {i} 轮 {key}")
+        expected=s+c
+    if not steps[-1].get('bisected'):
+        check(r['iterations']==len(steps),'迭代轮数与反算记录不符')
+    eq(steps[-1]['t'],r['t'],'最终上端')
+    eq(steps[-1]['C'],r['C'],'最终投影长度')
+    eq(steps[-1]['back'],s,'回代下端',rt=0,ab=1e-8)
+
 def shear():
     bds=db['弯筋']
     cs=sorted([(depth/2,'h/2'),(sv.uchange,'变箍')]+[(r['low'],r['id']) for r in bds])
@@ -265,6 +290,7 @@ def shear():
         return (.45e-3*1.1*web*h0)*sqrt((2+.6*p)*atie*mat.fv*sqrt(mat.fcu)/(pitch*web))
     for i,r in enumerate(db['斜截面']):
         a,label=cs[i];t=r['t'];eq(a,r['s']);check(label==r['label'],'斜截面标号')
+        projection_trace(r,a)
         kt=2+sum(t>=v for v in change)
         kb=2+sum(a>v for v in change)
         eq(r['h0'],height(kt))
@@ -291,7 +317,7 @@ def shear():
     for u,pitch,limit in ((0,sv.sv1,sv.dense),(sv.uchange,sv.sv2,sv.Vfloor)):
         eq(vc(height(6),floor,pitch),limit)
         check(limit>V(u),'区段抗力下界')
-    results.append('斜截面  8 个投影方程及斜段相交、两区段抗剪下限均通过')
+    results.append(f"斜截面  8 处共 {sum(len(r['trace']) for r in db['斜截面'])} 条反算记录、下端回代、斜段相交及两区段抗剪下限均通过")
 
 
 def service():
@@ -622,6 +648,19 @@ def documents():
             check(''.join(str(v).split()) in text,f'{where} 缺少 {v}')
     def fmt(*values):
         return [f'{v:.2f}' for v in values]
+    inc=next(r for r in db['斜截面'] if r['label']=='h/2')
+    steps=inc['trace']
+    first,last=steps[0],steps[-1]
+    contains(read[2][15],['首轮反算',f"{first['M']:.4f}",f"{first['V']:.4f}",
+                         f"{first['t']:.2f}−{first['C']:.2f}={first['back']:.2f}",
+                         '回代得',f"{last['t']:.2f}−{inc['C']:.2f}={inc['s']:.2f}"],
+             '计算书第 3.5 节')
+    for i,row in enumerate(steps,1):
+        if 5<i<=len(steps)-5 and len(steps)>11:
+            continue  # 较长的试算表只印首尾各五行
+        label='解' if row.get('bisected') else str(i)
+        spec=f"{label}{row['t']:.2f}{row['m']:.4f}{row['C']:.2f}{row['back']:.2f}"
+        contains(read[2][15],[spec],'图 7 旁的投影反算表')
     for p,values in {
         1:[info['title'],info['teacher'],info['className'],info['major'],info['course']],
         3:[info['teacher'],info['week'],info['cohort'].replace('-','—'),*raw_geo[1:]],

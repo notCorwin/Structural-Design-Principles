@@ -953,21 +953,35 @@ def bookfigures():
         pts=[(X(u),Y(r)) for u,r in profile(v) if 0<=u<=4550]
         if v.layer:pts.append((X(4550),Y(v.y)))
         S.poly(pts,.45,K if v.layer else CY)
-        labelpos=780 if v.no==4 else (510 if v.no==5 else 255)
-        S.text(X(v.up+labelpos)-2.3,Y(v.ytop+labelpos)+2,v.id,2.96,col=K,angle=-45,bg=True)
+        labelpos=780 if v.no in (4,5) else 255
+        S.text(X(v.up+labelpos)-2.8,Y(v.ytop+labelpos)+2.6,v.id,3.8,col=K,angle=-45,bg=True)
     S.line(X(0),Y(bottom),X(4550),Y(bottom),.52,DK)
     S.line(X(0),Y(h-rise[1]),X(4550),Y(h-rise[1]),.52,DK)
-    S.line(X(s['s']),Y(end['h0']),X(s['t']),8,.63,RED)
+    # 首轮 A′B′ 用反算下端，实线 AB 用选定的控制点。仅在最终斜截面上标出相交钢筋。
+    trial=s['trace'][0]
+    trial_y=Y(sec[layers(trial['back'])]['h0'])
+    S.line(X(trial['t']),8,X(trial['back']),trial_y,.5,BL,(2.4,1.35))
+    S.circle(X(trial['back']),trial_y,.58,.08,BL,BL)
+    # 两个试算位置接近时，将标注各放在点位外侧。
+    left=trial['t']<s['t']
+    S.text(X(trial['t']),4.1,f"A′   {trial['t']:.2f}",3.8,'r' if left else 'l',BL,True)
+    S.text(X(s['t']),4.1,f"A   {s['t']:.2f}",3.8,'l' if left else 'r',RED,True)
+    S.line(X(s['s']),Y(end['h0']),X(s['t']),8,.7,RED)
+    S.circle(X(s['s']),Y(end['h0']),.58,.08,RED,RED)
     for i,U in s['hits'].items():
         v=next(t for t in bends if t.id==i)
         S.circle(X(U),Y(v.ytop+U-v.up),1.,.25,RED,WHITE)
-    S.text(X(s['s'])-1,49,'B',3.35,'r',RED,True,bg=True)
-    S.text(X(s['t'])+1,4.2,f"A   u = {s['t']:.2f}",2.92,'l',RED,True)
-    S.dx(X(0),X(s['s']),63,56.7,f"{s['s']:g}",2.86)
-    S.dx(X(s['s']),X(s['t']),63,56.7,f"C = {s['C']:.2f}",2.86)
-    S.text(13,4.2,'左支座',3.04,'l',K)
-    S.text(142,42,'相交点',2.85,col=RED,bg=True)
-    S.circle(134,42,1.,.25,RED,WHITE)
+    if abs(X(s['s'])-X(trial['back']))>6.5:
+        S.text(X(trial['back'])-.5,50,'B′',3.9,'r',BL,True)
+        S.text(X(s['s'])+2.5,49.8,'B',3.9,'c',RED,True)
+    else:
+        S.text(X(trial['back'])+(-.5 if left else 7),50,'B′',3.9,'r' if left else 'l',BL,True)
+        S.text(X(s['s'])+(10 if left else -.5),50,'B',3.9,'l' if left else 'r',RED,True)
+    S.dx(X(0),X(s['s']),63,56.7,f"s = {s['s']:g}",3.78)
+    S.dx(X(s['s']),X(s['t']),63,56.7,f"C = {s['C']:.2f}",3.78)
+    S.text(10,4.1,'左支座',3.8,'l',K)
+    S.text(138,42,'相交点',3.65,col=RED,bg=True)
+    S.circle(129.5,42,1.,.25,RED,WHITE)
     S.finish()
 
     S=new('07-lifting',57,'对称双吊点与自重弯矩')

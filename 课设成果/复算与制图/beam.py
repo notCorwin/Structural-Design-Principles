@@ -292,17 +292,27 @@ for j,i in enumerate(bends):
     vsb=max(0,shear(pos)-Vcs0)
     shares.append(dict(id=i.id,read=pos,V=vsb,need=vsb/sbmult,have=2*Abar(i.diameter),
                        overlap=(bends[j-1].low-i.up if j else 0)))
+def projection_step(t,h0):
+    """在试定上端读取内力，用本轮投影长度反算下端。全程保留未舍入值。"""
+    M,V=moment(t),shear(t)
+    m=M*1000/V/h0
+    C=rule.proj_factor*min(M*1000/V,rule.m_cap*h0)
+    return dict(t=t,h0=h0,M=M,V=V,m=m,C=C,back=t-C)
+
 def projection(s,initial):
-    """先按课本迭代。遇到慢收敛或跨排振荡，逐段固定有效高度求根，避免跨突变点插值。"""
+    """固定下端，逐轮修正上端。慢收敛或跨排振荡时，逐段固定有效高度求根。"""
     def target(t,h0):
-        return s+rule.proj_factor*min(moment(t)*1000/shear(t),rule.m_cap*h0)
+        return s+projection_step(t,h0)['C']
+    trace=[]
     t=s+initial
     for count in range(1,17):
         if t>H:
             break
-        nxt=target(t,sec[layers(t)]['h0'])
+        step=projection_step(t,sec[layers(t)]['h0'])
+        trace.append(step)
+        nxt=s+step['C']
         if abs(nxt-t)<1e-8:
-            return t,count
+            return trace,count
         t=nxt
     cuts=[s]+[v.low for v in primary if v.low>s]+[H]
     for lo,hi in zip(cuts,cuts[1:]):
@@ -317,17 +327,18 @@ def projection(s,initial):
             if target(t,height)>t: lo=t
             else: hi=t
         if layers(hi)==k and abs(hi-target(hi,height))<1e-8:
-            return hi,count
+            # 二分求根不再按 t' = s + C 递推，单列其终值。
+            trace.append(dict(**projection_step(hi,height),bisected=True))
+            return trace,count
     raise ValueError(f"斜截面起点 {s:g} mm 在半跨内没有满足投影方程和分段有效高度的解")
 
 def inclined(s):
     # B 为控制点、A 为剪压区上端。任务书未给同载弯矩，另用 Vcs 下界独立核对。
     initial=sec[layers(s)]['h0']
-    t,iterations=projection(s,initial)
-    at=sec[layers(t)]
-    m=moment(t)*1000/shear(t)/at['h0']
+    trace,iterations=projection(s,initial)
+    last=trace[-1]
+    t,ht,m=last['t'],last['h0'],last['m']
     foot=sec[layers(s-1e-5)]
-    ht=at['h0']
     C=t-s
     # 按教材，从上缘 A 连至起点钢筋合力附近；只计直斜段内的交点。
     hits={}
@@ -337,7 +348,8 @@ def inclined(s):
         if s<meetu<t and v.up+off<meetu<v.low-off: hits[v.id]=meetu
     area=sum(2*Abar(v.diameter) for v in bends if v.id in hits)
     vc=vcs(ht,foot['pc'],sv2)
-    return dict(s=s,t=t,h0=ht,m=m,m_used=min(m,rule.m_cap),initial=initial,t0=s+initial,iterations=iterations,C=C,V=shear(t),M=moment(t),p=foot['pc'],hits=hits,Asb=area,
+    return dict(s=s,t=t,h0=ht,m=m,m_used=min(m,rule.m_cap),initial=initial,t0=s+initial,
+                iterations=iterations,trace=trace,C=C,V=last['V'],M=last['M'],p=foot['pc'],hits=hits,Asb=area,
                 Vcs=vc,Vsb=sbmult*area,Vu=vc+sbmult*area)
 controls=sorted([(h/2,'h/2'),(uchange,'变箍')]+[(v.low,v.id) for v in bends])
 checks=[dict(label=label,**inclined(s)) for s,label in controls]
