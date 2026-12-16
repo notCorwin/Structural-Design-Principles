@@ -155,7 +155,7 @@ def layer_count(u, primary, physical=False):
 
 # 只带上正式稿的依赖，排除草稿、缓存和与课程无关的本机文件。
 DOCUMENTS = {"01-评分表.typ": SCORE, "02-计算书.typ": BOOK}
-SOURCES = (LAUNCH, *DOCUMENTS, "参数.typ", "版式.typ", "前置资料.typ", "半跨简图.typ",
+SOURCES = (LAUNCH, *DOCUMENTS, "参数.typ", "版式.typ", "半跨简图.typ",
            "project.py", "design.py", "beam.py", "drawing.py", "guide.py", "verify.py", "rebuild.py",
            "test_auto.py", "requirements.txt")
 

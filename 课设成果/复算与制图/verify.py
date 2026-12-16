@@ -769,19 +769,8 @@ def cad(length):
     results.append(f'DXF  {sum(ids.values())} 条带编号中心线，含所有 14 种大样。最大净长差 {maxerror:.1e} mm，审计无错误或修复')
     results.append(f'DXF  1∶1 毫米模型、{len(ties)} 道箍筋、A3 1∶1 布局和材料表均已核对')
 
-def _roman_ascii(n):
-    out = []
-    for v, sym in ((10, 'X'), (9, 'IX'), (5, 'V'), (4, 'IV'), (1, 'I')):
-        while n >= v:
-            out.append(sym)
-            n -= v
-    return ''.join(out)
-
-
 def split_sections(pages, toc):
-    """按实际 PDF 书签与一级标题切分前置资料与正文各节，不依赖固定页码。"""
-    task_p = next(pg for _, t, pg in toc if '任务书' in t)
-    guide_p = next(pg for _, t, pg in toc if '指导书' in t)
+    """按实际 PDF 书签与一级标题切分封面与正文各节，不依赖固定页码。"""
     body_toc = [(t.split('　', 1)[0], ''.join(t.split()), pg) for _, t, pg in toc if t and t[0].isdigit()]
     body_p = body_toc[0][2]
     joined = ''.join(''.join(p.split()) for p in pages[body_p - 1:])
@@ -796,9 +785,7 @@ def split_sections(pages, toc):
     for (key, start), (_, end) in zip(indices, indices[1:] + [(None, len(joined))]):
         sec[key] = joined[start:end]
     sec['cover'] = ''.join(pages[0].split())
-    sec['task'] = ''.join(''.join(p.split()) for p in pages[task_p - 1:guide_p - 1])
-    sec['guide'] = ''.join(''.join(p.split()) for p in pages[guide_p - 1:body_p - 1])
-    return task_p, guide_p, body_p, body_toc, sec
+    return body_p, body_toc, sec
 
 
 def check_conclusions(doc, pages, body_p, ch8_p, sec):
@@ -883,16 +870,16 @@ def documents():
         read[no]=pages
         if no==2:
             toc=doc.get_toc()
-            task_p,guide_p,body_p,body_toc,book_sec=split_sections(pages,toc)
-            check(toc[0][1]=='目录' and toc[0][2]==2 and task_p==3 and task_p<guide_p<body_p,'前置资料与书签顺序异常')
+            body_p,body_toc,book_sec=split_sections(pages,toc)
+            check(toc[0][1]=='目录' and toc[0][2]==2 and body_p==3,'目录与正文书签顺序异常')
+            check(not any('任务书' in t or '指导书' in t for _,t,_ in toc),'计算书不应包含前置任务书或指导书')
             expected_keys=['1','2.1','2.2','3.1','3.2','3.3','3.4','3.5','4.1','4.2','5','6.1','6.2','7','8']
             check([k for k,_,_ in body_toc]==expected_keys,'正文一级书签清单不符')
             toc_pages=[row[2] for row in toc]
             check(toc_pages==sorted(toc_pages),'书签页码未单调递增')
-            front_n=body_p-task_p
             body_n=len(pages)-body_p+1
-            expected=[_roman_ascii(i) for i in range(1,front_n+1)]+[f'{n:02}' for n in range(1,body_n+1)]
-            check([s.strip().splitlines()[-1] for s in pages[2:]]==expected,'正文编页')
+            expected=[f'{n:02}' for n in range(1,body_n+1)]
+            check([s.strip().splitlines()[-1] for s in pages[body_p - 1:]]==expected,'正文编页')
             destinations=[i for i,_ in groupby(link['page']+1 for link in doc[1].get_links())]
             expected_dest=[i for i,_ in groupby(row[2] for row in toc[1:])]
             check(destinations==expected_dest,'目录实际跳转目标')
@@ -964,9 +951,7 @@ def documents():
         contains(book_sec['3.5'],[spec],'第 3.5 节投影反算表')
     for key,values in {
         'cover':[info['title'],info['teacher'],info['className'],info['major'],info['course']],
-        'task':[info['teacher'],info['week'],info['cohort'].replace('-','—'),*raw_geo[1:],
-                *raw_load[2:8],info['main'],info['concrete'],info['grade'],info['env']],
-        '1':[*raw_load[2:8],f'{Mu0:.4f}',*fmt(Mf,Mq)],
+        '1':[*raw_load[2:8],f'{Mu0:.4f}',*fmt(Mf,Mq),info['main'],info['concrete'],info['grade'],info['env']],
         '2.1':[*fmt(db['初选']['As']),f"{As(6):.3f}",f"{cover['tie_gap']:.1f}",f'{cfg.z-cfg.do/2:.1f}',int(effective)],
         '2.2':[*fmt(capacity(6),cover['waist'],cover['waist_end']),f"{cover['net']:.1f}"],
         '3.1':[*fmt(sv.Vmax,sv.svmax),f"{sv.Vcs0:.3f}",len(db['箍筋站位'])],

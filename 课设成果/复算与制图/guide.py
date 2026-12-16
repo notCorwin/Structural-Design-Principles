@@ -7,19 +7,6 @@ from project import (BOOK, CAD, DATA, MOMENT, PLAN, SCORE, TASK, SLIDES, SNAPSHO
                      MOMENT_SIZE, PLAN_SIZE, ROOT, release_files, signature)
 
 
-def _roman_unicode(n):
-    forms = (None, "Ⅰ", "Ⅱ", "Ⅲ", "Ⅳ", "Ⅴ", "Ⅵ", "Ⅶ", "Ⅷ", "Ⅸ", "Ⅹ", "Ⅺ", "Ⅻ")
-    if 1 <= n < len(forms):
-        return forms[n]
-    table = ((10, "Ⅹ"), (9, "Ⅸ"), (5, "Ⅴ"), (4, "Ⅳ"), (1, "Ⅰ"))
-    out = []
-    for v, sym in table:
-        while n >= v:
-            out.append(sym)
-            n -= v
-    return "".join(out)
-
-
 def book_layout(book_pdf=None):
     """直接读取已编译的 02 设计计算书 PDF 书签与页码，避免任何硬编码页数。"""
     path = Path(book_pdf) if book_pdf is not None else ROOT.parent / BOOK
@@ -37,11 +24,6 @@ def book_layout(book_pdf=None):
     finally:
         doc.close()
 
-    def find_toc(pred):
-        return next(pg for _, title, pg in toc if pred(title))
-
-    task_p = find_toc(lambda t: "任务书" in t)
-    guide_p = find_toc(lambda t: "指导书" in t)
     body_entries = [(title.split("　", 1)[0], title, pg) for _, title, pg in toc
                     if title and title[0].isdigit()]
     body_p = body_entries[0][2]
@@ -80,11 +62,9 @@ def book_layout(book_pdf=None):
         a, b = pdf_span(first, last)
         return f"第 {a} 页" if a == b else f"第 {a}～{b} 页"
 
-    front_n = body_p - task_p
-    front_roman = f"Ⅰ～{_roman_unicode(front_n)}" if front_n > 1 else "Ⅰ"
     return SimpleNamespace(
-        total=total, task=task_p, guide=guide_p, body=body_p, body_count=body_count,
-        front_roman=front_roman, s82=s82_p, spans=spans,
+        total=total, body=body_p, body_count=body_count,
+        s82=s82_p, spans=spans,
         pdf_span=pdf_span, footer=footer, pdf_range=pdf_range,
     )
 
@@ -120,7 +100,7 @@ def guide(data, book_pdf=None):
 
 {p.name}　{p.student}　|　{p.course}　|　第 {p.group} 组
 
-**手写正文从 [计算书 PDF 第 {L.body} 页](<{BOOK}#page={L.body}>) 开始**，页脚为 01。第 {L.task}～{L.body - 1} 页（{L.front_roman}）是任务书和指导书，装订时放在正文前。封面和目录在第 1～2 页，目录按手写成册后的实际页码填写。
+**手写正文从 [计算书 PDF 第 {L.body} 页](<{BOOK}#page={L.body}>) 开始**，页脚为 01。封面和目录在第 1～2 页，正文 01～{L.body_count:02d} 紧随目录编排（不含前置任务书与指导书），目录按手写成册后的实际页码填写。
 
 ## 文件与用法
 
@@ -227,12 +207,12 @@ def audit_record(data, folder=ROOT, book_pdf=None):
         p_56_start = L.pdf_span("5")[0]
         p_7 = L.pdf_range("7")
         p_7_start = L.pdf_span("7")[0]
-        body_start_note = f"第 {L.body} 页、页脚 01 开始。** 第 {L.task}～{L.body - 1} 页的 {L.front_roman} 为任务书和指导书"
+        body_start_note = f"第 {L.body} 页、页脚 01 开始。** 第 1～2 页为封面和目录（不含前置任务书和指导书）"
         all_pages = f"{L.total + 3} 页"
     else:
         s31_p = s82_p = p_12_start = p_4_start = p_56_start = p_7_start = 1
         p_front = p_ch8 = p_12 = p_3 = p_4 = p_56 = p_7 = "详见计算书"
-        body_start_note = "正文首页、页脚 01 开始。** 前置页为任务书和指导书"
+        body_start_note = "正文首页、页脚 01 开始。** 前两页为封面和目录（不含前置任务书和指导书）"
         all_pages = "全套 PDF"
     return f"""# {p.subject} B 课设成果核查记录
 
@@ -287,7 +267,7 @@ def audit_record(data, folder=ROOT, book_pdf=None):
 | 核查项 | 位置 | 结果 |
 | --- | --- | --- |
 | 评分表 | [01，第 1 页](<课设成果/{SCORE}>) | 姓名、学号、题目、{p.grade}、{p.concrete}、{p.main}、第 {p.group} 组已填。等级、评语、签名和日期留给老师。 |
-| 计算书组成 | [02，{p_front}](<课设成果/{BOOK}>)、{p_ch8} | 封面、目录、任务书、指导书、计算正文、总结、参考文献（含 JTG/T 3650—2020 及 GB 1499.2—2024）齐全。前置材料按正常版式重排，若老师指定原件，装订时用指定原件。 |
+| 计算书组成 | [02，{p_front}](<课设成果/{BOOK}>)、{p_ch8} | 封面、目录、计算正文、设计总结与参考文献（含 JTG/T 3650—2020 及 GB 1499.2—2024）齐全，正文紧随目录编排，不含前置任务书与指导书。 |
 | 作用组合与正截面 | [{p_12}](<课设成果/{BOOK}#page={p_12_start}>) | 按任务书表 1、表 2 第 {p.group} 组独立复算（写明 $\\gamma_L = {m.gammaL:.1f}$），基本、频遇、准永久弯矩依次为 {m.Md:.4f}、{m.Ms:.2f}、{m.Ml:.2f} kN·m。跨中 {columns*mid['k']}Φ{bar.d:g}、支座 {columns*end['k']}Φ{bar.d:g}，跨中抗力 {mid['Mu']:.2f} kN·m。受压区高度、配筋率、保护层净距及腹板、翼板构造筋均按条文校核。 |
 | 弯起、抗弯与抗剪 | [{p_3}](<课设成果/{BOOK}#page={s31_p}>) | 双肢 {p.tie} φ{bar.dt:g}，端部间距 {sv.sv1:g} mm、一般段 {sv.sv2:g} mm，共 {len(data['箍筋站位'])} 道；N7 为每端 2Φ{bar.d7:g}，N8 为每端 2Φ{bar.dh:g}。{len(data['斜截面'])} 处共 {traces} 条投影反算记录、斜段相交及两区不计斜筋抗剪下限（{sv.dense:.2f} > {m.V0:.2f} kN、{sv.Vfloor:.2f} > {sv.Vchange:.2f} kN）均通过。 |
 | 施工阶段 | [{p_4}](<课设成果/{BOOK}#page={p_4_start}>) | 吊点距端 {lift.lift:g} mm，跨中最低排拉应力 {stress['sb']:.2f} MPa，上缘压应力 {stress['sc']:.2f} MPa；吊点负弯矩区压应力 {neg['sc']:.4f} MPa，N9 为 {neg['ss']:.4f} MPa，N13 同曲率估算 {neg['sb']:.4f} MPa；腹板主拉应力上界 {lift.tau:.3f} MPa ≤ 箍筋抗剪 {lift.taus:.3f} MPa。 |
@@ -300,7 +280,7 @@ def audit_record(data, folder=ROOT, book_pdf=None):
 
 - [ ] 核实封面和图签的“{p.className} 班”。现稿按学号推定，个人参数已对照[分配记录](<AGENTS.md>)，目录内没有老师原始分配 Excel 可交叉核实。
 - [x] 按老师分配的参数完成全套复算与单一事实来源统一，计算书、米格图、配筋图、DXF、使用说明、核查记录与压缩包已同步。
-- [ ] **手写正文从 PDF {body_start_note}，放在正文前。草图用铅笔，目录按手写完成后的实际页码填写。
+- [ ] **手写正文从 PDF {body_start_note}。草图用铅笔，目录按手写完成后的实际页码填写。
 - [ ] 在 4 开米格纸上用铅笔完成三项合图。A3 配筋图可用 CAD 出图。按实际大小打印，量核米格图 100 mm 标尺及 A3 模板图全长 {g.L0/100:g} mm。
 - [ ] 评分表随交。独立完成、书写质量、实际出图、考勤及讨论情况无法从电子文件判定。
 

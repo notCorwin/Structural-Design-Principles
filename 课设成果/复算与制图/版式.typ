@@ -1,5 +1,5 @@
 #import "参数.typ": info
-// A4 版式。前置资料与正文分别编号，图示为矢量 PDF。
+// A4 版式。正文从第 01 页起编，图示为矢量 PDF。
 #let ink = rgb("15252e")
 #let accent = rgb("174c64")
 #let gray = rgb("4b606b")
@@ -15,9 +15,8 @@
   header:context {
     let p=here().page()
     if p>1 {
-      let guide-p=query(<guide>).first().location().page()
       let body-p=query(<body>).first().location().page()
-      let cat=if p == 2 {"目录"} else if p < guide-p {"课程设计任务书"} else if p < body-p {"课程设计指导书"} else {"设计计算书"}
+      let cat=if p < body-p {"目录"} else {"设计计算书"}
       set text(font:sf,size:9pt,fill:gray)
       [#info.school　#info.course #h(1fr) #cat]
       v(2.25mm)
@@ -27,13 +26,12 @@
   footer:context {
     let p=here().page()
     if p>1 {
-      let task-p=query(<task>).first().location().page()
       let body-p=query(<body>).first().location().page()
       set text(font:sf,size:8.8pt,fill:gray)
       line(length:100%,stroke:.5pt+rule)
       v(1.9mm)
       [#info.name　#info.student #h(1fr) #info.title #h(1fr)
-      #if p == 2 {[目 录]} else if p < body-p {[#numbering("I", p - task-p + 1)]} else {
+      #if p < body-p {[目 录]} else {
         let n = p - body-p + 1
         [#if n < 10 {"0"+str(n)}else{str(n)}]
       }]

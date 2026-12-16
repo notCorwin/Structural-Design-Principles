@@ -1,7 +1,6 @@
 #let data=json("校核与坐标.json")
 #let code1="https://xxgk.mot.gov.cn/jigou/glj/202006/P020230330561291441977.pdf"
 #let code2="https://xxgk.mot.gov.cn/jigou/glj/202006/P020240327350422059754.pdf"
-#let source=data.at("原始资料")
 #let info=data.at("项目")
 #let geo=data.at("几何")
 #let mat=data.at("材料")

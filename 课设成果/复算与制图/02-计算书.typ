@@ -38,25 +38,18 @@
 #pagebreak()
 #head("目录")
 #context {
- let task-p=query(<task>).first().location().page()
- let guide-p=query(<guide>).first().location().page()
  let body-p=query(<body>).first().location().page()
- let rrange(a,b)=if a==b {numbering("I",a)}else{numbering("I",a)+"—"+numbering("I",b)}
- entry("课程设计任务书",rrange(1,guide-p - task-p),<task>,primary:true)
- entry("课程设计指导书",rrange(guide-p - task-p + 1,body-p - task-p),<guide>,primary:true)
- v(3mm)
  let topics=query(heading.where(level:1)).filter(it=>it.location().page()>=body-p)
  for topic in topics {
    let first=topic.body.text.split("　").first()
-   if first in ("2.1","3.1","4.1","6.1") { v(1.5mm) }
+   if first in ("2.1","3.1","4.1","6.1") { v(2mm) }
    let page=topic.location().page() - body-p + 1
    entry(topic.body,str(page),topic.location(),primary:not first.contains(".") or first.ends-with(".1"))
-   v(2.25mm)
+   v(2.6mm)
  }
 }
 #v(1fr)
 #mini[手写成册后按实际页码填写目录。计算草图用铅笔绘制，弯矩图另绘于 4 开米格纸。]
-#include "前置资料.typ"
 
 #let f(x,n)=value(x,nd:n)
 #let fmt(x,n:2)=f(x,n)
