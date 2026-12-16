@@ -1,3 +1,4 @@
+#import "参数.typ": info
 // A4 版式。前置资料与正文分别编号，图示为矢量 PDF。
 #let ink = rgb("15252e")
 #let accent = rgb("174c64")
@@ -14,9 +15,9 @@
   header:context {
     let p=here().page()
     if p>1 {
-      let cat=if p==2 {"目录"}else if p<=6 {"课程设计任务书"}else if p<=8 {"课程设计指导书"}else if p<=30 {"设计计算书"}else{"附录"}
+      let cat=if p==2 {"目录"}else if p<=6 {"课程设计任务书"}else if p<=8 {"课程设计指导书"}else{"设计计算书"}
       set text(font:sf,size:9pt,fill:gray)
-      [长沙理工大学　结构设计原理课程设计 B #h(1fr) #cat]
+      [#info.school　#info.course #h(1fr) #cat]
       v(2.25mm)
       line(length:100%,stroke:.55pt+rule)
     }
@@ -27,7 +28,7 @@
       set text(font:sf,size:8.8pt,fill:gray)
       line(length:100%,stroke:.5pt+rule)
       v(1.9mm)
-      [万崇文　202401150107 #h(1fr) 钢筋混凝土简支 T 梁主梁设计 #h(1fr)
+      [#info.name　#info.student #h(1fr) #info.title #h(1fr)
       #if p==2 {[目 录]}else if p<=8 {[#numbering("I",p - 2)]}else {[#if p < 18 {"0"+str(p - 8)}else{str(p - 8)}]}]
     }
   })

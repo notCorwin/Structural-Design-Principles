@@ -1,6 +1,17 @@
 #let data=json("校核与坐标.json")
 #let code1="https://xxgk.mot.gov.cn/jigou/glj/202006/P020230330561291441977.pdf"
 #let code2="https://xxgk.mot.gov.cn/jigou/glj/202006/P020240327350422059754.pdf"
-#let ed=link(code1)[JTG 3362—2018]
-#let ec=link(code2)[JTG D60—2015]
-
+#let source=data.at("原始资料")
+#let info=data.at("项目")
+#let geo=data.at("几何")
+#let mat=data.at("材料")
+#let bar=data.at("构造")
+#let load=data.at("题设与组合")
+#let flex=data.at("正截面")
+#let middle=flex.at("6")
+#let support=flex.at("2")
+#let shear=data.at("抗剪设计")
+#let detail=data.at("保护层与净距")
+#let hoist=data.at("起吊主拉")
+#let defl=data.at("挠度")
+#let steel-spec(n,d:bar.d)=str(n)+"Φ"+str(int(d))

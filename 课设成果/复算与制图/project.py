@@ -1,0 +1,143 @@
+"""原始题设的唯一入口。交付包脱离课程目录时使用随计算结果保存的题设快照。"""
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+DATA = "校核与坐标.json"
+GUIDE = "00 使用与打印说明.md"
+SCORE = "01 课程设计评分表.pdf"
+BOOK = "02 设计计算书.pdf"
+MOMENT = "03 弯矩包络图与抵抗弯矩图（4开）.pdf"
+PLAN = "04 主梁配筋图（A3）.pdf"
+CAD = "04 主梁配筋图（可编辑）.dxf"
+MOMENT_SIZE = (500, 350)  # 横向 4 开整张米格纸，单位 mm
+PLAN_SIZE = (420, 297)    # A3 纸空间和 PDF 共用
+TASK = "钢筋混凝土简支T梁主梁设计任务书.md"
+
+
+def assignment(folder=ROOT.parent.parent):
+    student, task = folder / "AGENTS.md", folder / TASK
+    if not student.exists() and not task.exists():
+        return json.loads((ROOT / DATA).read_text(encoding="utf-8"))["原始资料"]
+    # 缺一份文件、表头改动、行号重复时均停止，避免混用旧题设。
+    for path in (student, task):
+        if not path.is_file():
+            raise ValueError(f"课程目录缺少 {path.name}，无法和另一份原件配套读取")
+    fields = ("姓名", "学号", "参数序号", "结构重要性等级", "砼等级", "钢筋级别", "设计使用年限", "环境类别")
+    person = {}
+    for line in student.read_text(encoding="utf-8").splitlines():
+        key, _, value = line.partition("：")
+        key = key.strip()
+        if key in fields:
+            if key in person or not value.strip():
+                raise ValueError(f"{student.name} 中的 {key} 为空或重复")
+            person[key] = value.strip()
+    missing = set(fields) - set(person)
+    if missing:
+        raise ValueError(f"{student.name} 缺少 {'、'.join(sorted(missing))}")
+    text = task.read_text(encoding="utf-8")
+    meta = {key: value.strip() for key, value in re.findall(
+        r"^(指导老师|学生专业|学生班级|设计时间)：(.+)$", text, re.M)}
+
+    meta["course"] = re.findall(r"^# (.+) 任务书$", text, re.M)[0]
+    meta["title"] = re.findall(r"^\*\*\((.+)\)\*\*", text, re.M)[0]
+    meta["shortTitle"] = re.findall(r"^\*\*(.+设计)\*\*", text, re.M)[0]
+    meta["tie"] = re.findall(r"箍筋采用\s*(HPB[0-9]+)", text)[0]
+
+    def rows(header, expected):
+        start = text.index("| " + header)
+        table = text[start:].split("\n\n", 1)[0].splitlines()
+        cols = [s.strip() for s in table[0].strip("|").split("|")]
+        if len(cols) != len(expected) or any(not s.startswith(k) for s, k in zip(cols, expected)):
+            raise ValueError(f"请核对任务书表头和列顺序：{cols}")
+        result = []
+        for line in table[2:]:
+            cells = [s.strip() for s in line.strip("|").split("|")]
+            if len(cells) != len(cols) or not cells[0].isdigit():
+                raise ValueError(f"无法读取任务书行：{line}")
+            result.append(cells)
+        if len({row[0] for row in result}) != len(result):
+            raise ValueError(f"任务书 {header} 重复")
+        return result
+
+    sections = rows("标准跨径", ("标准跨径", "预制", "计算跨径", "h ", "bᵢ", "b ", "h₁", "h₂"))
+    groups = rows("序号 | 跨径", ("序号", "跨径", "跨中弯矩标准值·恒载", "人群",
+                                 "汽车·考虑", "汽车·不考虑", "支点", "跨中", "材料", "主筋"))
+    for row in groups:
+        row[4] = re.sub(r"^\$\\underline\{([\d.]+)\}\$$", r"\1", row[4])
+        row[8:] = [s.split("<br>") for s in row[8:]]
+    return dict(person=person, meta=meta, sections=sections, groups=groups)
+
+
+def select(source):
+    p, meta = source["person"], source["meta"]
+    group = int(p["参数序号"])
+
+    def lookup(rows, key, name):
+        matches = [row for row in rows if row[0] == str(key)]
+        if len(matches) != 1:
+            raise ValueError(f"任务书中应恰有一行{name}为 {key}")
+        return matches[0]
+
+    loads = lookup(source["groups"], group, "序号")
+    section = lookup(source["sections"], loads[1], "标准跨径")
+    if p["砼等级"] not in loads[8] or p["钢筋级别"] not in loads[9]:
+        raise ValueError("分配材料不在任务书本组范围内")
+    # 本项目的材料特性、焊接骨架和构造说明只适用于这一组。
+    if meta["tie"] != "HPB300" or (group, section[0], p["结构重要性等级"], p["砼等级"], p["钢筋级别"],
+        p["设计使用年限"], p["环境类别"]) != (2, "20", "二级", "C35", "HRB400", "100", "II"):
+        raise ValueError("分配条件改变，请重新设计截面、材料和配筋后再出图")
+    student = p["学号"]
+    info = dict(name=p["姓名"], student=student, group=group, grade=p["结构重要性等级"],
+                concrete=p["砼等级"], main=p["钢筋级别"], tie=meta["tie"], life=int(p["设计使用年限"]),
+                env=p["环境类别"].replace("II", "Ⅱ"), teacher=meta["指导老师"], major=meta["学生专业"],
+                cohort=meta["学生班级"], week=meta["设计时间"], className=f"道桥渡 {student[2:4]}{student[-4:-2]}",
+                school="长沙理工大学", department="土木与环境工程学院", course=meta["course"],
+                subject=meta["course"].split("课程设计")[0],
+                title=meta["title"], shortTitle=meta["shortTitle"], date="2026.12")
+    return info, section, loads
+
+
+def read_data(folder=ROOT):
+    data = json.loads((folder / DATA).read_text(encoding="utf-8"))
+    source = assignment()
+    if data["原始资料"] != source or data["项目"] != select(source)[0]:
+        raise ValueError("人员或题设已变化，请运行 rebuild.py 重新生成整套成果")
+    return data
+
+
+def envelope_factor(u, span):
+    return u * (span - u) / (span / 2) ** 2
+
+
+def layer_count(u, primary, physical=False):
+    return 2 + sum(u >= (v.tang if physical else v.low) - 1e-8 for v in primary)
+
+
+# 只带上正式稿的依赖，排除草稿、缓存和与课程无关的本机文件。
+DOCUMENTS = {"01-评分表.typ": SCORE, "02-计算书.typ": BOOK}
+SOURCES = (*DOCUMENTS, "参数.typ", "版式.typ", "前置资料.typ", "半跨简图.typ",
+           "project.py", "beam.py", "drawing.py", "guide.py", "verify.py", "rebuild.py", "requirements.txt")
+
+
+def release_files(folder):
+    src = folder / ROOT.name
+    files = [folder / name for name in (GUIDE, SCORE, BOOK, MOMENT, PLAN, CAD)]
+    files.extend(src / name for name in (*SOURCES, DATA))
+    figures = {tag for name in SOURCES if name.endswith(".typ")
+               for tag in re.findall(r'#art\("([^"]+)"', (src / name).read_text(encoding="utf-8"))}
+    files.extend(src / "插图" / f"{tag}.pdf" for tag in sorted(figures))
+    return {f"课设成果/{path.relative_to(folder).as_posix()}": path for path in files}
+
+
+def check_archive(folder, archive):
+    from zipfile import ZipFile
+    files = release_files(folder)
+    with ZipFile(archive) as z:
+        if sorted(z.namelist()) != sorted(files):
+            raise ValueError("压缩包文件清单不符或有重名文件")
+        for name, path in files.items():
+            if z.read(name) != path.read_bytes():
+                raise ValueError(f"压缩包与成果目录不同步，文件 {name}")
+    return len(files)

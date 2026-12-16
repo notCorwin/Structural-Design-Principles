@@ -2,9 +2,13 @@
 A3 布局以纸面毫米绘制，模型空间用原尺寸。PDF 使用本机可嵌入的中文 TTF。
 """
 from __future__ import annotations
-from beam import *
-import os, math
-from math import cos, radians, hypot
+import os
+import math
+from math import cos, radians, hypot, sin, tan, pi, sqrt
+from pathlib import Path
+from types import SimpleNamespace
+from project import ROOT, MOMENT, PLAN, CAD, MOMENT_SIZE, PLAN_SIZE, read_data, envelope_factor, layer_count
+
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
@@ -13,6 +17,45 @@ from reportlab.lib.units import mm
 import ezdxf
 from ezdxf.enums import TextEntityAlignment as TA
 from ezdxf import units as EU
+
+# 两张图、CAD 模型及插图均读取本次计算书的同一份结果。
+data = read_data()
+info = SimpleNamespace(**data['项目'])
+geo = SimpleNamespace(**data['几何'])
+bar = SimpleNamespace(**data['构造'])
+load = SimpleNamespace(**data['题设与组合'])
+shear = SimpleNamespace(**data['抗剪设计'])
+hoist = SimpleNamespace(**data['起吊主拉'])
+L0, L, H, a, h, b, bi = geo.L0, geo.L, geo.H, geo.a, geo.h, geo.b, geo.bi
+d, z, rise, top, d9, zaux = bar.d, bar.z, bar.rise, bar.top, bar.d9, bar.zaux
+stR, hook_tail, endxc, endyc = bar.stR, bar.hook_tail, bar.endxc, bar.endyc
+endtop, r1, r2 = bar.endtop, bar.r1, bar.r2
+bottom, half_tie = h - bar.a1, bar.stW / 2
+left_bar, right_bar = bar.first - a, L + a - bar.first
+V0, Vc, Md = load.V0, load.Vc, load.Md
+Vprime, Vcs0, Vlim, usplit, ucon = shear.Vprime, shear.Vcs0, shear.Vlim, shear.usplit, shear.ucon
+sec = {int(k): r for k, r in data['正截面'].items()}
+mid, end = sec[max(sec)], sec[min(sec)]
+bends = [SimpleNamespace(**r) for r in data['弯筋']]
+primary = [i for i in bends if i.layer]
+extras = [i for i in bends if not i.layer]
+checks, bent, stirrups = data['斜截面'], data['弯点检查'], data['箍筋站位']
+waist_y, extra_y, extra_end = (data['腹板侧筋'][key] for key in ('N11', 'N14', '端段终点'))
+deform, steel, qty = data['挠度'], data['钢筋'], data['数量']
+mass, total, vol = qty['分级质量kg'], qty['总kg'], qty['混凝土m3']
+HR, HP = info.main, info.tie
+drawing_title = info.title.removesuffix('设计') + '配筋图'
+def layers(u,physical=False):return layer_count(u,primary,physical)
+def shape(u):return envelope_factor(u,L)
+def moment(u):return Md*shape(u)
+def main_spec(u):return f'{2*layers(u,True)}Φ{d:g}'
+def spec(no):
+    row=steel[no-1]
+    symbol='Φ' if row['mat']==HR else 'φ'
+    return f"{row['num']}{symbol}{row['d']}"
+def locations(values):return '、'.join(f'{v:g}' for v in values)
+sections=[(0,'1-1','支座',main_spec(0)),(H/2,'2-2','四分点',f'{main_spec(H/2)} + 2Φ{d:g} 斜段'),
+          (H,'3-3','跨中',main_spec(H))]
 
 OUT=ROOT.parent
 FIG=ROOT/'插图'
@@ -43,7 +86,7 @@ def paperdoc():
         doc.layers.add(name,color=col,lineweight=25)
     doc.layouts.rename('Layout1','S-01 A3')
     ly=doc.layouts.get('S-01 A3')
-    ly.page_setup(size=(420,297),margins=(0,0,0,0),units='mm',scale=(1,1),name='ISO_A3')
+    ly.page_setup(size=PLAN_SIZE,margins=(0,0,0,0),units='mm',scale=(1,1),name='ISO_A3')
     return doc,ly
 
 # 绘图输入坐标原点位于纸张左上，各线宽单位为纸面 mm。
@@ -53,7 +96,7 @@ class Sheet:
         self.pdf=canvas.Canvas(str(file),pagesize=(w*mm,h*mm),pageCompression=1,invariant=1,
                                pdfVersion=(1,6) if actual_size else None)
         if actual_size:self.pdf.setViewerPreference('PrintScaling','None')
-        self.pdf.setTitle(title); self.pdf.setAuthor('万崇文 · 202401150107')
+        self.pdf.setTitle(title); self.pdf.setAuthor(f'{info.name} · {info.student}')
         self.pdf.scale(mm,mm);self.pdf.setLineCap(1);self.pdf.setLineJoin(1)
         self.labels=[]
     def xy(self,p):return (p[0],self.h-p[1])
@@ -177,23 +220,24 @@ def straightmain(R,whole=False):
     left=[(endxc-R,endtop)]+seq(endxc,endyc,R,180,90,32)
     return left+([(L-x,y) for x,y in reversed(left)] if whole else [(H,endyc+R)])
 def Tshape():
-    return [(-1050,0),(1050,0),(1050,80),(100,160),(100,h),(-100,h),(-100,160),(-1050,80)]
+    w=bi/2; e=geo.edge; t=geo.root
+    return [(-w,0),(w,0),(w,e),(b/2,t),(b/2,h),(-b/2,h),(-b/2,t),(-w,e)]
 def hoop():
     # 双肢 U 箍展开投影。上端两只 135° 钩包住 N9，成形后两尾沿梁长错开。
     k=stR/sqrt(2);v=hook_tail/sqrt(2)
-    return ([(-44+k+v,top-k+v)]+seq(-44,top,stR,315,180)+
-             seq(-44,1450,stR,180,90)+seq(44,1450,stR,90,0)+
-             seq(44,top,stR,0,-135)+[(44-k-v,top-k+v)])
+    return ([(-z+k+v,top-k+v)]+seq(-z,top,stR,315,180)+
+             seq(-z,bottom,stR,180,90)+seq(z,bottom,stR,90,0)+
+             seq(z,top,stR,0,-135)+[(z-k-v,top-k+v)])
 def getsection(u):
     pts=[]
     for i in range(layers(u,True)):
-        for side in [-1,1]: pts.append((side*z,h-rise[i],28,i+1))
+        for side in [-1,1]: pts.append((side*z,h-rise[i],d,i+1))
     for side in [-1,1]:
         pts.append((side*z,top,d9,9))
-        for Y in waist_y:pts.append((side*71,Y,6,11))
+        for Y in waist_y:pts.append((side*bar.side_z,Y,bar.dw,11))
         if min(u,L-u)<=extra_end:
-            for Y in extra_y:pts.append((side*71,Y,6,14))
-        for j in range(7):pts.append((side*(100+j*150),42.4,8,13))
+            for Y in extra_y:pts.append((side*bar.side_z,Y,bar.dw,14))
+        for zz in bar.wing_z:pts.append((side*zz,bar.wing_long,bar.d13,13))
         for i in bends:
             x1,x2=i.up+i.cut/sqrt(2),i.low-i.cut/sqrt(2)
             if x1<u<x2:
@@ -214,17 +258,18 @@ def half(S,x,y,scale,web=False,grid=False):
     S.line(xe,y+h/scale/2,xm,y+h/scale/2,.13,ST,(5,1,.6,1),'axis')
     if web:
         for v in stirrups:
-            if v<=H:S.line(x+v/scale,y+(top-stR)/scale,x+v/scale,y+1470/scale,.135,ST,ly='stirrup')
+            if v<=H:S.line(x+v/scale,y+(top-stR)/scale,x+v/scale,y+(bottom+stR)/scale,.135,ST,ly='stirrup')
         for Y in waist_y:
             m=y+Y/scale
-            S.line(xe+30/scale,m,xm,m,.1,LT,ly='mesh')
+            S.line(xe+bar.first/scale,m,xm,m,.1,LT,ly='mesh')
         for Y in extra_y:
             m=y+Y/scale
-            S.line(xe+30/scale,m,x+extra_end/scale,m,.23,CY,ly='mesh')
-        S.line(xe+30/scale,y+42.4/scale,xm,y+42.4/scale,.14,K,ly='mesh')
-        for j in range(50):
-            S.circle(x+(-100+j*200)/scale,y+32/scale,.108,.08,ST,ST,'mesh')
-    S.line(xe+30/scale,y+top/scale,xm,y+top/scale,.47 if grid else .35,DK,ly='rebar')
+            S.line(xe+bar.first/scale,m,x+extra_end/scale,m,.23,CY,ly='mesh')
+        S.line(xe+bar.first/scale,y+bar.wing_long/scale,xm,y+bar.wing_long/scale,.14,K,ly='mesh')
+        for station in bar.wing_stations:
+            if station-a>H:break
+            S.circle(x+(station-a)/scale,y+bar.wing_top/scale,.108,.08,ST,ST,'mesh')
+    S.line(xe+bar.first/scale,y+top/scale,xm,y+top/scale,.47 if grid else .35,DK,ly='rebar')
     for R in [r1,r2]:S.poly([xy(p) for p in straightmain(R)],.64 if grid else .44,DK,'rebar')
     for i in bends:
         wt=(.67 if grid else .45) if i.layer else (.5 if grid else .32)
@@ -259,25 +304,24 @@ def table(S,x,y,widths,heights,rows,head=True,font=2.55,align=None,shade=True,bo
         yc+=hh
         if j<len(rows)-1:S.line(x,yc,x+W,yc,.22 if j==0 else .13,MUT if j else K,ly='table')
 
-
 def sectionview(S,x,y,u,scale=50,notes=True):
     def mmxy(p):return x+p[0]/scale,y+p[1]/scale
     S.poly([mmxy(v) for v in Tshape()],.30,K,'section',True)
     S.poly([mmxy(v) for v in hoop()],.19,BL,'stirrup')
-    S.line(x-1020/scale,y+32/scale,x+1020/scale,y+32/scale,.15,ST,ly='mesh')
+    S.line(x-(bi/2-bar.first)/scale,y+bar.wing_top/scale,x+(bi/2-bar.first)/scale,y+bar.wing_top/scale,.15,ST,ly='mesh')
     for zz,yy,dia,num in getsection(u):
         fg=CY if num in (7,8,6) and yy<1100 else K
         r=max(dia*.5/scale,.12)
         S.circle(*mmxy((zz,yy)),r,.06,fg,fg,'rebar' if dia>=20 else 'mesh')
     if notes:
-        S.dx(x-1050/scale,x+1050/scale,y-3.6,y,'2100',2.38)
-        S.dy(y,y+1500/scale,x+9.5,x+100/scale,'1500',2.38,1)
-        S.line(x-7,y+1500/scale+2.3,x+7,y+1500/scale+2.3,.13,MUT,ly='dim')
+        S.dx(x-bi/2/scale,x+bi/2/scale,y-3.6,y,str(bi),2.38)
+        S.dy(y,y+h/scale,x+9.5,x+b/2/scale,str(h),2.38,1)
+        S.line(x-7,y+h/scale+2.3,x+7,y+h/scale+2.3,.13,MUT,ly='dim')
         for d0,ang in [(-1,0),(1,180)]:
-            xx=x+d0*100/scale
-            S.line(xx,y+1500/scale+.4,xx,y+1500/scale+3.35,.13,MUT,ly='dim')
-            S.arrow(xx,y+1500/scale+2.3,ang,1.6)
-        S.text(x,y+1500/scale+4.7,'200',2.38)
+            xx=x+d0*b/2/scale
+            S.line(xx,y+h/scale+.4,xx,y+h/scale+3.35,.13,MUT,ly='dim')
+            S.arrow(xx,y+h/scale+2.3,ang,1.6)
+        S.text(x,y+h/scale+4.7,str(b),2.38)
         if u==0:
             S.lead((x-1.6,y+11),(x-8,y+8.5),x-18,'N10',2.4)
             S.lead((x-1.42,y+24),(x-9,y+19.6),x-18,'N14',2.35)
@@ -289,20 +333,24 @@ def sectionview(S,x,y,u,scale=50,notes=True):
         if u==H:
             S.lead((x-17,y+.65),(x-17,y+8),x-4.5,'N12、13',2.32,'r')
             S.lead((x-1,y+27),(x-7,y+24),x-19.7,'N1~N6',2.4)
+def hoop_bottom(depth):
+    return ([(-half_tie,h-depth)]+seq(-z,bottom,stR,180,90)+
+            seq(z,bottom,stR,90,0)+[(half_tie,h-depth)])
 def lowerdetail(S,x,y,k):
     # 下缘局部，1:10。y 为底面。
-    S.poly([(x-10,y-24),(x-10,y),(x+10,y),(x+10,y-24)],.3,K,'section')
-    S.line(x-10,y-24,x+10,y-24,.13,LT,(2,1),'axis')
-    pts=[(-64.,1260)]+seq(-44.,1450,20,180,90)+seq(44.,1450,20,90,0)+[(64.,1260.)]
-    S.poly([(x+xx/10,y+(yy-1500)/10) for xx,yy in pts],.52,BL,'stirrup')
+    w=b/20
+    S.poly([(x-w,y-24),(x-w,y),(x+w,y),(x+w,y-24)],.3,K,'section')
+    S.line(x-w,y-24,x+w,y-24,.13,LT,(2,1),'axis')
+    S.poly([(x+xx/10,y+(yy-h)/10) for xx,yy in hoop_bottom(240)],.52,BL,'stirrup')
     for sign in [-1,1]:
-        S.circle(x+sign*7.1,y-20,.3,.10,K,K,'mesh')
-        for j in range(k): S.circle(x+sign*4.4,y-rise[j]/10,1.4,.12,DK,DK,'rebar')
-    S.dx(x-4.4,x+4.4,y+3.5,y-5,'88',2.25)
-    S.dy(y-5,y,x+14,x+5.8,'50',2.25,1)
+        S.circle(x+sign*bar.side_z/10,y-(h-waist_y[-1])/10,bar.dw/20,.10,K,K,'mesh')
+        for j in range(k): S.circle(x+sign*z/10,y-rise[j]/10,d/20,.12,DK,DK,'rebar')
+    S.dx(x-z/10,x+z/10,y+3.5,y-bar.a1/10,f'{2*z:g}',2.25)
+    S.dy(y-bar.a1/10,y,x+14,x+5.8,f'{bar.a1:g}',2.25,1)
+
 def paper():
     doc,lo=paperdoc()
-    S=Sheet(OUT/'04 主梁配筋图（A3）.pdf',420,297,'S-01  钢筋混凝土简支 T 梁主梁配筋图',lo)
+    S=Sheet(OUT/PLAN,*PLAN_SIZE,'S-01  '+drawing_title,lo)
     S.rect(20,8,393,281,.65,DK,ly='border')
     def ls(x1,y1,x2,y2,w=.27,col=K):S.line(x1,y1,x2,y2,w,col,ly='border')
     ls(249,8,249,269,.44)
@@ -312,77 +360,81 @@ def paper():
     ls(20,269,413,269,.52)
     # 01 正立面
     S.heading(24,13,'01','主梁模板立面','1:100')
-    S.text(244,13,'标准跨径 20 m    梁端至支座中心各 180    翼板外缘厚 80、根部厚 160',2.65,'r',MUT)
+    S.text(244,13,f'标准跨径 {geo.standard} m    梁端至支座中心各 {a:g}    翼板外缘厚 {geo.edge}、根部厚 {geo.root}',2.65,'r',MUT)
     x=35.; y=26.6
-    S.dx(x,x+199.6,21.8,y,'19960',2.8)
-    S.rect(x,y,199.6,15,.35,DK)
-    S.line(x,y+.8,x+199.6,y+.8,.2)
-    S.line(x,y+1.6,x+199.6,y+1.6,.13,ST,(2.7,1.2))
-    S.dy(y,y+15,241,x+199.6,'1500',2.55,1)
-    for ux in [36.8,232.8]:
-        S.cl(ux,y-2.2,y+20)
-        S.pin(ux,y+15,.8)
-    S.dx(36.8,232.8,50.3,42.7,'19600   支座中心距',2.7)
-    S.cl(134.8,y-2.4,y+16.8)
-    S.line(36.8,38.3,232.8,38.3,.14,ST,(4,.9,.6,.9),'axis')
-    S.poly([(36.8+m/100,38.3-deform['adopt']*shape(m)/10) for m in range(0,L+1,70)],.25,BL,'barref')
-    S.text(134.8,31.65,'预拱 40.5   二次抛物线（竖向示意放大 10 倍）',2.56,col=BL,bg=True)
-    S.text(85.8,39.8,'1/4 跨 30.4',2.32,col=BL)
-    S.text(183.8,39.8,'3/4 跨 30.4',2.32,col=BL)
+    left=x+a/100; right=left+L/100; centre=(left+right)/2
+    S.dx(x,x+L0/100,21.8,y,str(L0),2.8)
+    S.rect(x,y,L0/100,h/100,.35,DK)
+    S.line(x,y+geo.edge/100,x+L0/100,y+geo.edge/100,.2)
+    S.line(x,y+geo.root/100,x+L0/100,y+geo.root/100,.13,ST,(2.7,1.2))
+    S.dy(y,y+h/100,241,x+L0/100,str(h),2.55,1)
+    for ux in (left,right):
+        S.cl(ux,y-2.2,y+h/100+5)
+        S.pin(ux,y+h/100,.8)
+    S.dx(left,right,50.3,42.7,f'{L}   支座中心距',2.7)
+    S.cl(centre,y-2.4,y+h/100+1.8)
+    S.line(left,38.3,right,38.3,.14,ST,(4,.9,.6,.9),'axis')
+    S.poly([(left+m/100,38.3-deform['adopt']*shape(m)/10) for m in range(0,L+1,70)],.25,BL,'barref')
+    S.text(centre,31.65,f"预拱 {deform['adopt']:.1f}   二次抛物线（竖向示意放大 10 倍）",2.56,col=BL,bg=True)
+    for num in (1,3):
+        S.text(left+num*L/400,39.8,f"{num}/4 跨 {deform['quarter']:.1f}",2.32,col=BL)
+
     # 02 纵剖面
     S.heading(24,60,'02','主梁纵剖面配筋','1:50   左半跨，右半对称')
-    S.text(244,60,'N10 双肢 U 箍，每端首箍中心距端面 30，跨中共用一箍',2.68,'r',MUT)
+    S.text(244,60,f'N10 双肢 U 箍，每端首箍中心距端面 {bar.first:g}，跨中共用一箍',2.68,'r',MUT)
     x,y=39.,72.
     xm=half(S,x,y,50,True)
-    for pos,t in [(x,'1'),(x+98,'2'),(xm,'3')]:
+    for pos,t in [(x,'1'),(x+H/100,'2'),(xm,'3')]:
         S.line(pos,y-1,pos,y-5,.42,DK,ly='section')
-        if pos!=x:S.line(pos,y+30.4,pos,y+33.6,.42,DK,ly='section')
+        if pos!=x:S.line(pos,y+h/50+.4,pos,y+h/50+3.6,.42,DK,ly='section')
         S.text(pos,y-6.7,t,2.88,bold=True)
-        S.text(pos+(3.95 if pos==x else 1.9),y+32.35,t,2.55,bold=True)
-    S.text(79,67.1,'2N9 Φ25   架立',2.65,col=K)
+        S.text(pos+(3.95 if pos==x else 1.9),y+h/50+2.35,t,2.55,bold=True)
+    S.text(79,67.1,f'2N9 Φ{d9:g}   架立',2.65,col=K)
     S.line(79,68.9,85,73.2,.18,K,ly='dim')
-    S.text(184,67.1,'N12 Φ10 @200   N13 Φ8 纵向',2.65)
+    S.text(184,67.1,f'N12 Φ{bar.d12:g} @{bar.wing_pitch}   N13 Φ{bar.d13:g} 纵向',2.65)
     S.line(180,68.9,185,72.7,.18,K,ly='dim')
-    S.text(186,85,'N11   每侧 8φ6 通长',2.9,bg=True,bold=True)
+    S.text(186,85,f'N11   每侧 {len(waist_y)}φ{bar.dw:g} 通长',2.9,bg=True,bold=True)
     S.text(90.5,84.7,'N14',2.63,bg=True,bold=True,col=CY)
-    S.text(95.0,89,'每侧加 2φ6',2.5,bg=True,bold=True,col=CY)
+    S.text(95.0,89,f'每侧加 {len(extra_y)}φ{bar.dw:g}',2.5,bg=True,bold=True,col=CY)
     S.line(80,78,87,84.6,.22,CY,ly='dim')
-    S.dy(y,y+30,28,x-3.6,'1500')
-    S.dx(x-3,x+31,112.7,104,'17×100 = 1700',2.55)
-    S.dx(x+31,xm,112.7,104,'55×150 = 8250',2.65)
+    S.dy(y,y+h/50,28,x-a/50,str(h))
+    split=x+shear.uchange/50
+    S.dx(x+left_bar/50,split,112.7,104,f'{shear.n1}×{shear.sv1:g} = {shear.n1*shear.sv1:g}',2.55)
+    S.dx(split,xm,112.7,104,f'{shear.n2}×{shear.sv2:g} = {shear.n2*shear.sv2:g}',2.65)
+
     S.text(244,88,'跨中',2.5,angle=90,col=MUT)
     # 03 同一纵轴的弯起骨架
     S.heading(24,124,'03','弯起筋及焊接斜筋定位','1:50   详见 05、06')
     S.text(244,124,'斜段均为 45°    尺寸以切线交点计    支座中心为 u = 0',2.6,'r',MUT)
     y=132.
     half(S,x,y,50)
-    S.text(197,139,'2N9 Φ25',2.65,bg=True)
-    S.text(197,154.3,'12Φ28   两列六层',2.7,bg=True)
+    S.text(197,139,f'2N9 Φ{d9:g}',2.65,bg=True)
+    S.text(197,154.3,f'{main_spec(H)}   两列六层',2.7,bg=True)
     S.text(29.8,145,'支座',2.6,angle=90,col=MUT)
-    S.dy(y,y+30,27.3,x-3.6,'1500',2.4)
+    S.dy(y,y+h/50,27.3,x-a/50,str(h),2.4)
     s=0
     for i in primary+[None]:
         endpos=i.low if i else H
         S.dx(x+s/50,x+endpos/50,170.8,162.6,str(round(endpos-s)),2.5)
         s=endpos
-    S.dx(x,xm,178.3,170.8,'9800   半计算跨径',2.6)
+    S.dx(x,xm,178.3,170.8,f'{H:g}   半计算跨径',2.6)
     # 04 竖弯通长钢筋
     S.heading(24,187,'04','N1、N2 通长主筋','示意')
     S.poly([(29,195),(29,206)]+seq(32,206,3,180,90)+[(56,209),(57,208),(58,210),(59,209),(89,209)]
            +seq(89,206,3,90,0)+[(92,195)],.52,DK,'rebar')
     S.poly([(31,195),(31,205)]+seq(33,205,2,180,90)+[(56,207),(57,206),(58,208),(59,207),(88,207)]
            +seq(88,205,2,90,0)+[(90,195)],.4,BL,'rebar')
-    S.text(60.5,195.2,'直段 19624    两端同心上弯 90°',2.62)
-    S.text(60.5,200.8,'N1  R115.6      N2  R84',2.7,bold=True)
-    S.text(60.5,215.1,'竖直段各 1252.6    顶端接 N9',2.68)
-    S.text(60.5,222.3,'起弧切点在支座外 12，R 为中心线半径',2.49,col=MUT)
+    S.text(60.5,195.2,f'直段 {bar.zerox:g}    两端同心上弯 90°',2.62)
+    S.text(60.5,200.8,f'N1  R{r1:g}      N2  R{r2:g}',2.7,bold=True)
+    S.text(60.5,215.1,f'竖直段各 {bar.endleg:g}    顶端接 N9',2.68)
+    S.text(60.5,222.3,f'起弧切点在支座外 {-endxc:g}，R 为中心线半径',2.49,col=MUT)
     # 05 主弯筋
     S.heading(105,187,'05','N3~N6 弯起主筋','每号 2 根，左右对称')
     S.poly([(106,197),(114,197)]+seq(114,201,4,-90,-45)+seq(134,209.7,4,135,90)+[(153,213.7)],.5,K,'rebar')
     S.zigzag(153,211,216)
-    S.dx(106,114,193.6,197,'280',2.22)
+    S.dx(106,114,193.6,197,f'{bar.tail:g}',2.22)
     S.text(119,206.8,'45°',2.6,bg=True)
-    S.text(136,199.4,'R294',2.7,bold=True)
+    S.text(136,199.4,f'R{primary[0].R:g}',2.7,bold=True)
     S.text(129,219.1,'下部直段长度取两圆弧切点间距',2.45)
     S.text(129,224.1,'上端直锚 10d，与 N9 双面焊',2.44,col=MUT)
     rows=[['编号','上折 u','下折 u','斜直段','底直段']]
@@ -391,28 +443,36 @@ def paper():
     # 06 斜筋
     S.heading(24,234,'06','N7、N8 专设斜筋','两端各 2 根')
     S.poly([(24.5,241),(30.8,241),(45.3,255.5),(56.6,255.5)],.45,CY,'slant')
-    S.text(27.8,239.1,'100',2.35)
-    S.text(50.8,257.9,'200',2.4)
+    S.text(27.8,239.1,f'{extras[0].legs:g}',2.35)
+    S.text(50.8,257.9,f'{extras[0].straight:g}',2.4)
     S.text(32.8,250.8,'45°',2.45)
-    S.text(44.5,245.7,'R105',2.45)
-    for ii,v in enumerate(['编号   上折 u    下折 u','N7         0      1330.3','N8    3300      4535.5']):
+    S.text(44.5,245.7,f'R{extras[0].R:g}',2.45)
+    for ii,v in enumerate(['编号   上折 u    下折 u',*[f'{i.id}    {i.up:5g}      {i.low:.1f}' for i in extras]]):
         S.text(58,241.1+6*ii,v,2.62,'l',BL if not ii else K,bold=not ii,limit=40)
-    S.text(60.5,260.7,'距肋轴 26，上距顶 76.2，下距顶 1406.5、1311.7',2.33)
-    S.text(60.5,265.2,'上焊 N9，下分别焊 N2、N5 内侧，双面焊长 50',2.4)
+    S.text(60.5,260.7,f'距肋轴 {zaux:g}，上距顶 {bar.aux_top:g}，下距顶 {locations([v.y for v in extras])}',2.33)
+    S.text(60.5,265.2,f'上焊 N9，下分别焊 N2、N5 内侧，双面焊长 {5*bar.dh:g}',2.4)
     # 07 双肢 U 箍
-    S.heading(105,234,'07','N10 U 箍','φ8')
+    S.heading(105,234,'07','N10 U 箍',f'φ{bar.dt:g}')
     S.poly([(112,245.3),(115.4,241.9)]+seq(117.3,243.8,2.7,225,360)+
            seq(117.3,259.3,2.7,0,90)+seq(111.7,259.3,2.7,90,180)+
            seq(111.7,243.8,2.7,180,315)+[(117,245.3)],.39,BL,'stirrup')
-    S.dx(109,120,265.3,262,'128',2.25)
-    S.dy(241,262,105.5,109,'1422.4',2.3)
-    for j,t in enumerate(['中心线尺寸','R20，内径 32','两端 135°','直尾各 56','钩尾纵向错开']):
+    S.dx(109,120,265.3,262,f'{bar.stW:g}',2.25)
+    S.dy(241,262,105.5,109,f'{bar.stH:g}',2.3)
+    for j,t in enumerate(['中心线尺寸',f'R{stR:g}，内径 {2*stR-bar.dt:g}','两端 135°',f'直尾各 {hook_tail:g}','钩尾纵向错开']):
         S.text(124,241+j*5.25,t,2.52,'l',K if j else BL)
     # 08 直筋
     S.heading(156,234,'08','纵向直筋与翼板横筋','中心线长度')
-    for j,(name,desc) in enumerate([('N9   2Φ25','19900，顶距 67.6'),('N11   16φ6','19900，顶距 200、400 至 1100 @140、1300'),
-                                    ('N12   100Φ10','2040，梁端 80 起，纵距 200'),('N13   14Φ8','19900，距肋轴 ±(100+150i)，i=0~6'),
-                                    ('N14   8φ6','端部各侧 2 根，长 2200，顶距 300、1200')]):
+    straight={
+        9:f"顶距 {top:g}",
+        11:f"顶距 {locations(waist_y[:2])} 至 {waist_y[-2]} @{waist_y[2]-waist_y[1]}、{waist_y[-1]}",
+        12:f"梁端 {bar.wing_first} 起，纵距 {bar.wing_pitch}",
+        13:f"距肋轴 ±({bar.wing_z[0]:g}+{bar.long_pitch}i)，i=0~{len(bar.wing_z)-1}",
+        14:f"顶距 {locations(extra_y)}"}
+    for j,(no,detail) in enumerate(straight.items()):
+        name=f'N{no}   {spec(no)}'
+        desc=f"{steel[no-1]['length']:g}，{detail}"
+        if no==14:desc=f'端部各侧 {len(extra_y)} 根，长 {desc}'
+
         yy=240+j*5.6
         S.text(156,yy,name,2.58,'l',bold=True)
         S.line(178,yy,188,yy,.38,DK,ly='rebar')
@@ -420,7 +480,8 @@ def paper():
     # 09 横断面与放大
     S.heading(253,13,'09','主梁横断面配筋','1:50   下缘局部 1:10')
     S.text(409,13,'单位  mm',2.65,'r',MUT)
-    for j,(ux,t1,t2) in enumerate([(0,'1-1  支座','4Φ28'),(4900,'2-2  四分点','10Φ28 + 2Φ28 斜段'),(9800,'3-3  跨中','12Φ28')]):
+    for j,(ux,number,title,t2) in enumerate(sections):
+        t1=f'{number}  {title}'
         xx=277+j*54
         sectionview(S,xx,25,ux)
         S.text(xx,64.9,t1,2.77,bold=True)
@@ -432,35 +493,36 @@ def paper():
     for r in steel:
         rows.append([r['id'],r['name'],r['mat'],r['d'],r['num'],f"{r['length']/1000:.3f}",f"{r['lm']:.3f}",f"{r['kg']:.2f}"])
     table(S,253,112.5,[12,23,21,13,13,24,25,25],[5.9]+[5.08]*len(steel),rows,font=2.59,align='clccrrrr')
-    S.text(253,193.5,'HRB400  %.2f kg       HPB300  %.2f kg       钢筋合计  %.2f kg'%(mass[HR],mass[HP],total),2.82,'l',bold=True)
-    S.text(253,199.4,'C35 混凝土  %.5f m³    净量按未舍入中心线长计，未含损耗、接头增量及横隔梁。'%vol,2.56,'l',MUT)
+    S.text(253,193.5,f'{HR}  {mass[HR]:.2f} kg       {HP}  {mass[HP]:.2f} kg       钢筋合计  {total:.2f} kg',2.82,'l',bold=True)
+    S.text(253,199.4,f'{info.concrete} 混凝土  {vol:.5f} m³    净量按未舍入中心线长计，未含损耗、接头增量及横隔梁。',2.56,'l',MUT)
     # 11 设计说明
     S.heading(253,209,'11','设计说明')
-    notes=['本图为第 2 组课设图。预制内梁，Ⅱ类环境，100 年，安全等级二级。','Φ 为 HRB400，φ 为 HPB300。焊接骨架。主筋两列中心距 88，层距 31.6。',
-           '最外层保护层不小于 25。N11、N14 置箍外，N1 中心距底 50，箍底净保护层 26.2。',
-           'N12、N13 距顶 32、42.4，均为构造筋。侧筋距肋轴 71，距梁端 30 起。',
+    notes=[f'本图为第 {info.group} 组课设图。预制内梁，{info.env}类环境，{info.life} 年，安全等级{info.grade}。',
+           f'Φ 为 {HR}，φ 为 {HP}。焊接骨架。主筋两列中心距 {2*z:g}，层距 {bar.do:g}。',
+           f"最外层保护层不小于 {load.cover_min:g}。N11、N14 置箍外，N1 中心距底 {bar.a1:g}，箍底净保护层 {data['保护层与净距']['bottom']:.1f}。",
+           f'N12、N13 距顶 {bar.wing_top:g}、{bar.wing_long:g}，均为构造筋。侧筋距肋轴 {bar.side_z:g}，距梁端 {bar.first:g} 起。',
+
            '弯折处设侧焊缝。斜筋与纵筋双面焊 5d，纵筋间短焊缝 2.5d，单面加倍。',
            '纵向接长优先闪光对焊，避开高应力区。同段 35d 且不小于 500，受拉接头 ≤50%。',
            'N1、N2 均伸过支座上弯。左半弯点定位见 05、06，右半对称。禁止浮筋。',
-           '吊装按距两端 400 的对称吊点验算，达到设计强度后起吊。支点预拱为零。',
-           '题设 C35、翼缘端厚 80 等与规范有差异，详计算书附录。本图仅供课程设计。']
+           f'吊装按距两端 {hoist.lift:g} 的对称吊点验算，达到设计强度后起吊。支点预拱为零。',
+           f'题设 {info.concrete}、翼缘端厚 {geo.edge} 等与规范有差异，详计算书第 8.2 节。本图仅供课程设计。']
     for j,t in enumerate(notes):
         S.text(253,215+5.87*j,str(j+1),2.58,'l',BL,True)
         S.text(258.4,215+5.87*j,t,2.61,'l',RED if j==8 else K,bold=(j==8),limit=150)
     # 图签
     for xx in [83,240,285,355,380]:ls(xx,269,xx,289,.3)
-    S.text(51.5,275.2,'长沙理工大学',4.15,bold=True)
-    S.text(51.5,283.1,'土木与环境工程学院',2.74)
-    S.text(161.5,275.9,'钢筋混凝土简支 T 梁主梁配筋图',4.85,bold=True)
-    S.text(161.5,284.1,'结构设计原理课程设计 B    道路桥梁与渡河工程    第 2 组',2.8,col=BL)
+    S.text(51.5,275.2,info.school,4.15,bold=True)
+    S.text(51.5,283.1,info.department,2.74)
+    S.text(161.5,275.9,drawing_title,4.85,bold=True)
+    S.text(161.5,284.1,f'{info.course}    {info.major}    第 {info.group} 组',2.8,col=BL)
     ls(240,279,413,279,.22)
-    for xx,tt,dd in [(262.5,'设计   万崇文','指导   罗颖'),(320,'学号  202401150107','班级  道桥渡 2401'),
-                     (367.5,'比例','图示'),(396.5,'图号  S-01','2026.12')]:
+    for xx,tt,dd in [(262.5,f'设计   {info.name}',f'指导   {info.teacher}'),(320,f'学号  {info.student}',f'班级  {info.className}'),
+                     (367.5,'比例','图示'),(396.5,'图号  S-01',info.date)]:
         S.text(xx,274.1,tt,2.83,bold=True);S.text(xx,284.1,dd,2.76)
     S.finish()
     model(doc)
-    doc.saveas(OUT/'04 主梁配筋图（可编辑）.dxf')
-
+    doc.saveas(OUT/CAD)
 
 def model(doc):
     """1:1 模型。每根展开大样都是带圆弧凸度的多段线，写入钢筋编号和净长。"""
@@ -495,32 +557,32 @@ def model(doc):
                 (L-endxc,endyc+rr,q),(L-endxc+rr,endyc,0),(L-endxc+rr,endtop,0)]
     def tiebars():
         R=stR;v=hook_tail/sqrt(2);j=R/sqrt(2);q=tan(pi/8);p=tan(3*pi/16)
-        return [(-44+j+v,top-j+v,0),(-44+j,top-j,p),(-64,top,0),(-64,1450,q),(-44,1470,0),
-                (44,1470,q),(64,1450,0),(64,top,p),(44-j,top-j,0),(44-j-v,top-j+v,0)]
-    label(-180,1550,'钢筋混凝土简支 T 梁主梁配筋图   /   20 m   /   万崇文   202401150107',220)
-    label(-180,1130,'模型单位 mm，尺寸 1:1。按图幅打印请切换至 S-01 A3 布局。第 2 组题设，仅供课设。',115)
-    label(-180,780,'01   预制梁立面',148)
+        return [(-z+j+v,top-j+v,0),(-z+j,top-j,p),(-half_tie,top,0),(-half_tie,bottom,q),(-z,bottom+R,0),
+                (z,bottom+R,q),(half_tie,bottom,0),(half_tie,top,p),(z-j,top-j,0),(z-j-v,top-j+v,0)]
+    label(-a,1550,f'{drawing_title}   /   {geo.standard} m   /   {info.name}   {info.student}',220)
+    label(-a,1130,f'模型单位 mm，尺寸 1:1。按图幅打印请切换至 S-01 A3 布局。第 {info.group} 组题设，仅供课设。',115)
+    label(-a,780,'01   预制梁立面',148)
     def outline(y):
-        pl([(-180,0),(19780,0),(19780,1500),(-180,1500)],(0,y),'line',.43,True)
-        for xx in (0,H,L):line(xx,y+150,xx,y-1650,'axis',.13)
+        pl([(-a,0),(L+a,0),(L+a,h),(-a,h)],(0,y),'line',.43,True)
+        for xx in (0,H,L):line(xx,y+150,xx,y-h-150,'axis',.13)
     outline(0)
-    for v in (80.,160.):line(-180,-v,19780,-v,'line',.18)
-    dim(-180,0,19780,0,(0,380));dim(0,-1500,19600,-1500,(0,-1900))
-    dim(19780,0,19780,-1500,(20100,0),90)
-    label(-180,-2440,'02   主梁纵剖面   /   N10 端部 17x100，一般区 110x150，两端对称',135)
-    label(-180,-4980,'03   钢筋骨架   /   直径及焊接要求见 A3 布局',135)
+    for v in (geo.edge,geo.root):line(-a,-v,L+a,-v,'line',.18)
+    dim(-a,0,L+a,0,(0,380));dim(0,-h,L,-h,(0,-1900))
+    dim(L+a,0,L+a,-h,(20100,0),90)
+    label(-a,-2440,f'02   主梁纵剖面   /   N10 端部 {shear.n1}x{shear.sv1:g}，一般区 {2*shear.n2}x{shear.sv2:g}，两端对称',135)
+    label(-a,-4980,'03   钢筋骨架   /   直径及焊接要求见 A3 布局',135)
     for y in (-2850,-5450):
         outline(y)
         if y==-2850:
-            for u in stirrups:line(u,y-(top-stR),u,y-1470,'stirrup',.13)
+            for u in stirrups:line(u,y-(top-stR),u,y-bottom-stR,'stirrup',.13)
             for y0 in waist_y:
-                line(-150,y-y0,19750,y-y0,'mesh',.13)
+                line(left_bar,y-y0,right_bar,y-y0,'mesh',.13)
             for y0 in extra_y:
-                line(-150,y-y0,extra_end,y-y0,'mesh',.24)
-                line(L-extra_end,y-y0,L+150,y-y0,'mesh',.24)
-            for j in range(100):
-                M.add_circle((-100+200*j,y-32),5,dxfattribs=attr('mesh',.15))
-            line(-150,y-42.4,19750,y-42.4,'mesh',.15)
+                line(left_bar,y-y0,extra_end,y-y0,'mesh',.24)
+                line(L-extra_end,y-y0,right_bar,y-y0,'mesh',.24)
+            for station in bar.wing_stations:
+                M.add_circle((station-a,y-bar.wing_top),bar.d12/2,dxfattribs=attr('mesh',.15))
+            line(left_bar,y-bar.wing_long,right_bar,y-bar.wing_long,'mesh',.15)
         for ii,rr in enumerate([r1,r2],1):pl(lower(rr),(0,y),'rebar',.55,num=ii)
         for i in bends:
             pl(curved(i),(0,y),'rebar' if i.layer else 'slant',.52 if i.layer else .36,num=i.no)
@@ -528,54 +590,59 @@ def model(doc):
             if y==-5450:
                 for xx in [i.cross,L-i.cross]:
                     label(xx-90,y-890,i.id,83,TA.MIDDLE_RIGHT,'barref')
-        pl([(-150,top),(19750,top)],(0,y),'rebar',.5,num=9)
+        pl([(left_bar,top),(right_bar,top)],(0,y),'rebar',.5,num=9)
     us=[0]+[i.low for i in primary]+[H]+[L-i.low for i in reversed(primary)]+[L]
     for x0,x1 in zip(us,us[1:]): dim(x0,-6950,x1,-6950,(0,-7300))
-    for j,(u,title) in enumerate([(0,'1-1 支点   4Φ28'),(H/2,'2-2 四分点   10Φ28 + 2Φ28 斜段'),(H,'3-3 跨中   12Φ28')]):
+    for j,(u,number,pos,desc) in enumerate(sections):
+        title=f'{number} {pos}   {desc}'
         cx=900+j*4050;cy=-8500
-        label(cx-1050,cy+670,title,128)
+        label(cx-bi/2,cy+670,title,128)
         pl(Tshape(),(cx,cy),'section',.43,True)
         pl(tiebars(),(cx,cy),'stirrup',.25,num=10)
         for zz,yy,dd,num in getsection(u):
             M.add_circle((cx+zz,cy-yy),dd/2,dxfattribs=attr('rebar' if dd>=20 else 'mesh',.4 if dd>=20 else .2))
-        line(cx-1020,cy-32,cx+1020,cy-32,'mesh',.2)
-        dim(cx-1050,cy,cx+1050,cy,(cx,cy+300));dim(cx+100,cy,cx+100,cy-h,(cx+480,cy),90)
-        dim(cx-100,cy-h,cx+100,cy-h,(cx,cy-h-200),0,.65)
+        line(cx-bi/2+bar.first,cy-bar.wing_top,cx+bi/2-bar.first,cy-bar.wing_top,'mesh',.2)
+        dim(cx-bi/2,cy,cx+bi/2,cy,(cx,cy+300));dim(cx+b/2,cy,cx+b/2,cy-h,(cx+480,cy),90)
+        dim(cx-b/2,cy-h,cx+b/2,cy-h,(cx,cy-h-200),0,.65)
     label(12200,-7980,'断面控制尺寸与构造',145)
-    for j,s in enumerate(['翼缘端厚 80，根厚 160，翼宽 2100，肋宽 200，梁高 1500。',
-        '焊接主筋列距 88，层距 31.6，底层中心距梁底 50。', '每侧 8φ6，端部各加 2φ6。架立筋 2Φ25，顶距 67.6。',
-        'U 箍 128x1422.4，R20，135° 钩，直尾 56，沿梁长错开。','N7、N8 距肋轴 26，分别下焊至 N2、N5，均上焊 N9。',
-        '图中 Φ 为 HRB400，φ 为 HPB300。最外层保护层不小于 25。',
-        'N14 每端每侧 2 根，长 2200，距顶 300、1200，距梁端 30 起。','题设尺寸和等级存在规范差异，详见计算书附录。']):
+    for j,s in enumerate([
+        f'翼缘端厚 {geo.edge}，根厚 {geo.root}，翼宽 {bi}，肋宽 {b}，梁高 {h}。',
+        f'焊接主筋列距 {2*z:g}，层距 {bar.do:g}，底层中心距梁底 {bar.a1:g}。',
+        f'每侧 {len(waist_y)}φ{bar.dw:g}，端部各加 {len(extra_y)}φ{bar.dw:g}。架立筋 {spec(9)}，顶距 {top:g}。',
+        f'U 箍 {bar.stW:g}x{bar.stH:g}，R{stR:g}，135° 钩，直尾 {hook_tail:g}，沿梁长错开。',
+        f'N7、N8 距肋轴 {zaux:g}，分别下焊至 N2、N5，均上焊 N9。',
+        f'图中 Φ 为 {HR}，φ 为 {HP}。最外层保护层不小于 {load.cover_min:g}。',
+        f'N14 每端每侧 {len(extra_y)} 根，长 {bar.extra_len}，距顶 {locations(extra_y)}，距梁端 {bar.first:g} 起。',
+        '题设尺寸和等级存在规范差异，详见计算书第 8.2 节。']):
+
         label(12200,-8440-j*245,s,104)
-    label(-180,-11000,'04   钢筋大样     /     采用中心线绘制。弯曲段为真圆弧，每号单根，单位 mm。',145)
-    for idx in range(6):
+    label(-a,-11000,'04   钢筋大样     /     采用中心线绘制。弯曲段为真圆弧，每号单根，单位 mm。',145)
+    for idx in range(len(rise)):
         y=-11400-idx*1970
         shapepts=lower([r1,r2][idx]) if idx<2 else curved(primary[idx-2])
         pl(shapepts,(0,y),'rebar',.5,num=idx+1)
         r=steel[idx]
-        label(7000,y-620,f"{r['id']}    {r['num']}Φ28    L = {r['length']:.1f}",145)
+        label(7000,y-620,f"{r['id']}    {spec(idx+1)}    L = {r['length']:.1f}",145)
         if idx>=2:
             u=primary[idx-2]
-            label(7000,y-910,f'R294   上直 280   斜直 {u.oblique:.1f}   下直 {u.straight:.1f}',106)
+            label(7000,y-910,f'R{u.R:g}   上直 {u.legs:g}   斜直 {u.oblique:.1f}   下直 {u.straight:.1f}',106)
         else:
-            label(7000,y-910,f'R{[r1,r2][idx]:g}    竖直 1252.6     底直 19624',106)
+            label(7000,y-910,f'R{[r1,r2][idx]:g}    竖直 {bar.endleg:g}     底直 {bar.zerox:g}',106)
     for j,i in enumerate(extras):
         X=500+4450*j-i.start
         pl(curved(i),(X,-23400),'slant',.4,num=i.no)
-        label(440+4450*j,-23150,f'{i.id}   4Φ10   L = {i.length:.1f}   R105',120)
+        label(440+4450*j,-23150,f'{i.id}   {spec(i.no)}   L = {i.length:.1f}   R{i.R:g}',120)
     pl(tiebars(),(9500,-23400),'stirrup',.38,num=10)
-    label(9890,-24000,f'N10   145φ8    L = {stL:.1f}',128)
+    label(9890,-24000,f'N10   {spec(10)}    L = {steel[9]["length"]:.1f}',128)
     for j,idx in enumerate([9,11,12,13,14]):
         sy=-25800-j*580
         r=steel[idx-1]
-        pl([(0,0),(r['length'],0)],(-150,sy),'rebar' if idx==9 else 'mesh',.44,num=idx)
-        label(-150,sy+220,f"{r['id']}   {r['name']}   {r['mat']}   d{r['d']} x {r['num']}    L = {r['length']:.0f}",107)
+        pl([(0,0),(r['length'],0)],(left_bar,sy),'rebar' if idx==9 else 'mesh',.44,num=idx)
+        label(left_bar,sy+220,f"{r['id']}   {r['name']}   {r['mat']}   d{r['d']} x {r['num']}    L = {r['length']:.0f}",107)
     doc.header['$EXTMIN']=(-570,-28500,0);doc.header['$EXTMAX']=(20700,2000,0)
     doc.set_modelspace_vport(height=32200,center=(9850,-13200))
     # 仅在图纸空间按原图幅展示主图；模型空间保留可编辑的实际尺寸图。
     doc.layouts.get('S-01 A3').dxf_layout.dxf.taborder=1
-
 
 def millimetre_grid(S):
     # 网格从纸边起算。两端边线均计入，500 × 350 格需要 501 条竖线和 351 条横线。
@@ -596,33 +663,34 @@ def millimetre_grid(S):
     S.text(4.1,S.h-1.6,f'{S.h} mm',2.85,'l',ink,True,angle=90)
 
 def graph():
-    S=Sheet(OUT/'03 弯矩包络图与抵抗弯矩图（4开）.pdf',500,350,
-            'M-01  弯起钢筋布置、弯矩包络图及抵抗弯矩图  500 × 350 mm',actual_size=True)
+    width,height=MOMENT_SIZE
+    S=Sheet(OUT/MOMENT,width,height,
+            f'M-01  弯起钢筋布置、弯矩包络图及抵抗弯矩图  {width} × {height} mm',actual_size=True)
     millimetre_grid(S)
     # 图文单独留边，纸面网格不随图文留边缩小。
     left,right,axis_end=10,S.w-10,287
     x,y,Y=30,30,120
-    X=lambda u:x+u/25
-    P=lambda m:Y+m/20
-    S.text(left,11.8,'钢筋混凝土简支 T 梁',5.95,'l',DK,True)
+    def X(u):return x+u/geo.xscale
+    def P(m):return Y+m/geo.mscale
+    S.text(left,11.8,info.shortTitle.removesuffix('设计'),5.95,'l',DK,True)
     S.text(77,11.8,'弯起钢筋布置、弯矩包络图与抵抗弯矩图',4.6,'l',BL,True)
-    S.text(259,11.8,'结构设计原理课程设计 B    万崇文    202401150107    第 2 组    2026.12',3.48,'l',K)
+    S.text(259,11.8,f'{info.course}    {info.name}    {info.student}    第 {info.group} 组    {info.date}',3.48,'l',K)
     S.text(right,11.8,'M-01    左半跨  /  右半跨对称',3.9,'r',DK,True)
     S.text(x,y-5.5,'支座中心',3.12,bold=True,bg=True)
     S.text(X(H),y-5.5,'跨中',3.15,bold=True,bg=True)
-    S.text(X(H/2),y-5.5,'A    焊接骨架纵剖面    1:25',3.4,col=BL,bold=True,bg=True)
-    half(S,x,y,25,grid=True)
-    S.dy(y,y+h/25,x-14,x-a/25,'1500',3.13)
-    S.text(315,y+8.4,'N9   2Φ25   架立筋',3.3,bg=True)
-    S.text(315,y+43.4,'N1~N6   12Φ28   焊接骨架',3.4,bg=True)
+    S.text(X(H/2),y-5.5,f'A    焊接骨架纵剖面    1:{geo.xscale}',3.4,col=BL,bold=True,bg=True)
+    half(S,x,y,geo.xscale,grid=True)
+    S.dy(y,y+h/geo.xscale,x-14,x-a/geo.xscale,str(h),3.13)
+    S.text(315,y+8.4,f'N9   {spec(9)}   架立筋',3.3,bg=True)
+    S.text(315,y+43.4,f'N1~N6   {main_spec(H)}   焊接骨架',3.4,bg=True)
 
     for i in primary:
-        S.line(X(i.cross),y+h/50,X(i.cross),P(sec[i.layer-1]['Mu']),.19,MUT,(3,.9,.6,.9))
-        S.line(X(i.low),y+i.y/25,X(i.low),P(sec[i.layer]['Mu']),.18,ST,(2.5,1.25))
-        S.circle(X(i.cross),y+h/50,.87,.2,DK,WHITE)
-        S.text(X(i.cross)-1.75,y+h/50+4.4,str(i.no-2)+'′',2.85,'r',DK,bg=True)
-        S.circle(X(i.low),y+i.y/25,.72,.19,DK,DK)
-        S.text(X(i.low)+1.3,y+h/25+2.75,str(i.no-2),2.92,'l',K,True,bg=True)
+        S.line(X(i.cross),y+h/(2*geo.xscale),X(i.cross),P(sec[i.layer-1]['Mu']),.19,MUT,(3,.9,.6,.9))
+        S.line(X(i.low),y+i.y/geo.xscale,X(i.low),P(sec[i.layer]['Mu']),.18,ST,(2.5,1.25))
+        S.circle(X(i.cross),y+h/(2*geo.xscale),.87,.2,DK,WHITE)
+        S.text(X(i.cross)-1.75,y+h/(2*geo.xscale)+4.4,str(i.no-2)+'′',2.85,'r',DK,bg=True)
+        S.circle(X(i.low),y+i.y/geo.xscale,.72,.19,DK,DK)
+        S.text(X(i.low)+1.3,y+h/geo.xscale+2.75,str(i.no-2),2.92,'l',K,True,bg=True)
     S.line(x,y+65,x,Y,.2,MUT,(4,1,.6,1))
     S.line(X(H),y+59,X(H),Y,.2,MUT,(4,1,.6,1))
     last=0.
@@ -630,17 +698,19 @@ def graph():
         u=i.low if i else H
         S.dx(X(last),X(u),Y-20,Y-29,str(round(u-last)),3.15)
         last=u
-    S.dx(x,X(H),Y-11.3,Y-20,'9800',3.22)
-    S.text(x+1.6,Y-5.5,'B    正弯矩向下    纵向 1 mm = 20 kN·m',3.17,'l',BL,True,bg=True)
-    S.text(X(H)-.5,Y-5.5,'横向 1 mm = 25 mm    u 由支座指向跨中',3.16,'r',K,bg=True)
+    S.dx(x,X(H),Y-11.3,Y-20,f'{H:g}',3.22)
+    S.text(x+1.6,Y-5.5,f'B    正弯矩向下    纵向 1 mm = {geo.mscale} kN·m',3.17,'l',BL,True,bg=True)
+    S.text(X(H)-.5,Y-5.5,f'横向 1 mm = {geo.xscale} mm    u 由支座指向跨中',3.16,'r',K,bg=True)
     # 坐标，向下为正弯矩
     S.line(x,Y,X(H)+8.5,Y,.38,DK);S.arrow(X(H)+8.5,Y,0,3,DK)
     S.line(x,Y,x,axis_end,.38,DK);S.arrow(x,axis_end,90,3,DK)
     S.text(left+1.4,Y-3.9,'M / (kN·m)',3.32,'l',K,bold=True)
     S.text(X(H)+9.8,Y+5.1,'u/mm',2.91,'r',DK,bg=True)
-    for u in [0,1000,2000,3000,4000,4900,6000,7000,8000,9000,9800]:
+    # 四分点和跨中单独标注，避免同整米刻度重叠。
+    ticks={u for u in range(0,int(H),1000) if min(abs(H/2-u),H-u)>500}
+    for u in sorted(ticks | {int(H/2),int(H)}):
         S.line(X(u),Y-1,X(u),Y+1.1,.26,DK)
-        S.text(X(u) if u not in (0,9800) else X(u)-4.5,Y+3.65,u,2.72,bg=True)
+        S.text(X(u) if u not in (0,H) else X(u)-4.5,Y+3.65,u,2.72,bg=True)
     for m in range(200,3201,200):
         S.line(x-1,P(m),x+1.35,P(m),.24,DK)
         S.text(x-3.2,P(m),m,2.85,'r',K,bg=True)
@@ -651,7 +721,7 @@ def graph():
         level=P(q['Mu'])
         S.line(xstart,level,X(H)+10,level,.24,MUT,(3.6,1.6))
         S.text(436,level,'%.2f'%q['Mu'],3.3,'l',DK,True,bg=True)
-        S.text(457,level,f'{k*2}Φ28',3.1,'l',DK,bg=True)
+        S.text(457,level,f'{k*2}Φ{d:g}',3.1,'l',DK,bg=True)
         if q['inter'] is not None:
             S.circle(X(q['inter']),level,1.,.35,BL,WHITE)
             S.text(X(q['inter'])+2.8,level-3.5,chr(65+k-2),3.28,'l',BL,True,bg=True)
@@ -668,10 +738,10 @@ def graph():
         if q['inter'] is not None:S.circle(X(q['inter']),P(q['Mu']),.94,.33,BL,WHITE)
     for u in (H/2,H):
         S.circle(X(u),P(moment(u)),1.07,.25,BL,BL)
-    S.text(X(H/2)+3.5,P(moment(H/2))-3.75,'L/4    2140.85',3.15,'l',BL,bg=True,bold=True)
+    S.text(X(H/2)+3.5,P(moment(H/2))-3.75,f'L/4    {moment(H/2):.2f}',3.15,'l',BL,bg=True,bold=True)
     S.line(X(H),P(Md),X(H)+10,P(Md),.28,BL)
-    S.text(436,P(Md),'2854.47   跨中设计弯矩',3.05,'l',BL,True,bg=True)
-    S.text(315,Y+62.5,'M(u) = 2854.4665 [1 − (1 − u/9800)²]',4.05,col=BL,bold=True,bg=True)
+    S.text(436,P(Md),f'{Md:.2f}   跨中设计弯矩',3.05,'l',BL,True,bg=True)
+    S.text(315,Y+62.5,f'M(u) = {Md:.4f} [1 − (1 − u/{H:g})²]',4.05,col=BL,bold=True,bg=True)
     S.poly([(330,Y+67),(340,Y+83),(X(7750),P(moment(7750))-.2)],.26,BL)
     S.arrow(X(7750),P(moment(7750))-.2,90,2.8,BL)
     S.text(115.1,Y+148.9,'抵抗弯矩图',3.85,col=DK,bold=True,bg=True)
@@ -698,9 +768,11 @@ def graph():
                      f"{j['un']:.1f}",(f"{j['uf']:.1f}" if j['uf'] else '无交点')])
     table(S,left,301.5,[22,26,32,26,29,29,33,35],[7.7]*5,rows,font=3.08,shade=False)
     S.heading(254,296.2,'D','复画与校尺','按实际尺寸 100% 打印，关闭适应纸张')
-    for j,tt in enumerate(['支座至跨中 392 mm，梁高 60 mm。上下两图竖向对齐，共用里程。跨中包络深 142.72 mm，最高抵抗弯矩深 161.52 mm。',
-        'N7 上、下折点里程为 0、1330.3 mm，N8 为 3300、4535.5 mm。斜段均为 45°，折点按切线交点计，弯弧及锚固详见 S-01。',
-        '从梁轴交点到下弯点以直线连接相邻两级抵抗弯矩。N7、N8 只参与抗剪。仅计水平主筋的复核见计算书第 11 页。']):
+    for j,tt in enumerate([
+        f"支座至跨中 {H/geo.xscale:g} mm，梁高 {h/geo.xscale:g} mm。上下两图竖向对齐，共用里程。跨中包络深 {Md/geo.mscale:.2f} mm，最高抵抗弯矩深 {mid['Mu']/geo.mscale:.2f} mm。",
+        f'N7 上、下折点里程为 {extras[0].up:g}、{extras[0].low:.1f} mm，N8 为 {extras[1].up:g}、{extras[1].low:.1f} mm。斜段均为 45°，折点按切线交点计，弯弧及锚固详见 S-01。',
+        '从梁轴交点到下弯点以直线连接相邻两级抵抗弯矩。N7、N8 只参与抗剪。仅计水平主筋的复核见计算书第 3.4 节。']):
+
         S.text(254,304.6+7.25*j,tt,3.16,'l',K,limit=236)
     # 独立的 100 mm 校尺，供核对打印比例。
     S.line(254,332,354,332,.35,DK)
@@ -708,10 +780,9 @@ def graph():
         S.line(254+10*j,332-(2.7 if j%5==0 else 1.4),254+10*j,332+.6,.25,DK)
         if j%5==0:S.text(254+10*j,337.2,f'{10*j}',2.95)
     S.text(360,332,'mm',3.2,'l',MUT)
-    S.text(right,330.2,'长沙理工大学    土木与环境工程学院',3.55,'r',DK,True)
+    S.text(right,330.2,f'{info.school}    {info.department}',3.55,'r',DK,True)
     S.text(right,338,f'图幅 {S.w} × {S.h} mm    网格 1 mm × 1 mm    第 1 张 / 共 1 张',3.02,'r',MUT)
     S.finish()
-
 
 def bookfigures():
     def new(tag,ht,title):
@@ -719,82 +790,87 @@ def bookfigures():
     S=new('01-geometry',65,'主梁与标准断面')
     x=38;y=10;sc=32
     S.poly([(x+p/sc,y+q/sc) for p,q in Tshape()],.4,K,'line',True,FILL)
-    S.cl(x,7,58.5);S.dx(x-1050/sc,x+1050/sc,y-4,y,2100,2.85)
-    S.dy(y,y+h/sc,18,x-100/sc,'1500',2.82)
-    S.dx(x-100/sc,x+100/sc,62,y+h/sc,'200',2.6)
-    S.line(71,10,77,10,.14,K);S.line(71,12.5,77,12.5,.14,K)
+    S.cl(x,7,58.5);S.dx(x-bi/2/sc,x+bi/2/sc,y-4,y,bi,2.85)
+    S.dy(y,y+h/sc,18,x-b/2/sc,str(h),2.82)
+    S.dx(x-b/2/sc,x+b/2/sc,62,y+h/sc,str(b),2.6)
+    S.line(71,10,77,10,.14,K);S.line(71,y+geo.edge/sc,77,y+geo.edge/sc,.14,K)
     S.line(75,5,75,17,.16,K)
-    S.arrow(75,10,90,1.48,K);S.arrow(75,12.5,-90,1.48,K)
-    S.text(76.4,17.7,'80',2.75)
-    S.lead((41.5,15),(53,25),66,'根厚 160',2.84,'r')
+    S.arrow(75,10,90,1.48,K);S.arrow(75,y+geo.edge/sc,-90,1.48,K)
+    S.text(76.4,17.7,str(geo.edge),2.75)
+    S.lead((41.5,15),(53,25),66,f'根厚 {geo.root}',2.84,'r')
     S.text(63,54,'单位 mm',2.8,col=MUT)
     x=86;w=75
     S.rect(x,13,w,6,.33,DK,fill=FILL);S.line(x,13.7,x+w,13.7,.15,ST)
-    S.dx(x,x+w,8,13,'预制长 19960',2.93)
+    S.dx(x,x+w,8,13,f'预制长 {L0}',2.93)
     S.pin(x+1.4,19,.86);S.pin(x+w-1.4,19,.86)
-    S.dx(x+1.4,x+w-1.4,28,22,'计算跨径 19600',2.95)
-    S.text(123.5,34,'支座中心距梁端 180（端部示意放大）',2.95,col=MUT)
+    S.dx(x+1.4,x+w-1.4,28,22,f'计算跨径 {L}',2.95)
+    S.text(123.5,34,f'支座中心距梁端 {a:g}（端部示意放大）',2.95,col=MUT)
     S.text(86,44,'左支座',3.05,'l',BL,True)
     S.text(161,44,'跨中',3.05,'r',BL,True)
     S.line(87,50,161,50,.28,K);S.arrow(161,50,0,2.5)
-    for i,tt in enumerate(['0','2450','4900','7350','9800']):
+    for i,tt in enumerate(f'{j*H/4:g}' for j in range(5)):
         xx=87+18*i;S.line(xx,48.8,xx,51.2,.28,K)
         S.text(xx,55.4,tt,2.9)
     S.text(123,62,'计算坐标 u 向跨中为正',3.04,col=MUT)
     S.finish()
     S=new('02-section',67,'跨中下缘焊接骨架与侧向保护层')
     x=35;y=54;sc=5
-    S.poly([(15,5),(15,y),(55,y),(55,5)],.4,K)
-    S.line(15,5,55,5,.15,ST,(3,.8))
-    pts=[(-64,1255)]+seq(-44,1450,20,180,90)+seq(44,1450,20,90,0)+[(64,1255)]
-    S.poly([(x+xx/sc,y+(yy-1500)/sc) for xx,yy in pts],1.45,BL)
+    w=b/2/sc
+    S.poly([(x-w,5),(x-w,y),(x+w,y),(x+w,5)],.4,K)
+    S.line(x-w,5,x+w,5,.15,ST,(3,.8))
+    pts=hoop_bottom((y-5)*sc)
+
+    S.poly([(x+xx/sc,y+(yy-h)/sc) for xx,yy in pts],1.45,BL)
     for side in [-1,1]:
-        for j in range(6):
-            S.circle(x+side*8.8,y-rise[j]/sc,3.1,.16,DK,DK)
-        S.circle(x+side*14.2,y-40,.63,.12,CY,CY)
-    for j in range(6):S.text(x,y-rise[j]/sc,'N'+str(j+1),2.7,bold=True)
-    S.dx(15,55,63,y,'200',2.94)
-    S.dx(x-8.8,x+8.8,8.4,12,88,2.6)
-    S.dy(y-10,y,9,15,'50',2.75)
+        for j in range(len(rise)):
+            S.circle(x+side*z/sc,y-rise[j]/sc,3.1,.16,DK,DK)
+        S.circle(x+side*bar.side_z/sc,y-(h-waist_y[-1])/sc,.63,.12,CY,CY)
+    for j in range(len(rise)):S.text(x,y-rise[j]/sc,'N'+str(j+1),2.7,bold=True)
+    S.dx(x-w,x+w,63,y,str(b),2.94)
+    S.dx(x-z/sc,x+z/sc,8.4,12,f'{2*z:g}',2.6)
+    S.dy(y-bar.a1/sc,y,9,x-w,f'{bar.a1:g}',2.75)
     S.lead((49.2,14),(59,16),73,'N11',2.83,'r',CY)
     S.lead((47.8,40),(59,44),73,'N10',2.83,'r',BL)
     S.text(84,6,'A    自下向上逐层叠焊',3.7,'l',BL,True)
-    S.text(84,14,'两列轴线距肋中线各 44，层距取带肋外径 31.6。',3.04,'l',limit=81)
+    S.text(84,14,f'两列轴线距肋中线各 {z:g}，层距取带肋外径 {bar.do:g}。',3.04,'l',limit=81)
     S.text(84,21,'N1、N2 通至两端，N3~N6 在不同断面弯起。',3.04,'l')
     S.text(84,32,'B    侧面构造顺序',3.7,'l',BL,True)
     X=84
-    vals=[26,6,8,31.6,28.4]
-    names=['净保护层','φ6','φ8','Φ28 外径','至中线']
+    cover=data['保护层与净距']
+    vals=[cover['side'],bar.dw,bar.dt,bar.do,z-bar.do/2]
+    names=['净保护层',f'φ{bar.dw:g}',f'φ{bar.dt:g}',f'Φ{d:g} 外径','至中线']
     for j,(v0,title) in enumerate(zip(vals,names)):
+        if j==3:X+=cover['tie_gap']*.78
         ww=v0*.78
         S.rect(X,39,ww,9,.2,DK,[WHITE,'#BCDED9','#B5CEDB','#DCE4EA',WHITE][j])
         S.text(X+ww/2,43.5,title,2.8,limit=ww-.38)
         S.text(X+ww/2,52.4,f'{v0:g}',2.8)
         X+=ww
-    S.text(84,62,'N11 位于箍外，主筋外缘至侧面为 40.2 mm。',3.05,'l',MUT)
+    S.text(84,62,f"箍筋与主筋间隙 {cover['tie_gap']:.1f} mm，主筋外缘距侧面 {cover['main_side']:.1f} mm。",3.05,'l',MUT,limit=81)
     S.finish()
 
     S=new('03-shear',69,'剪力包络及水平分配')
-    sx=lambda u:13+u/70
-    sy=lambda val:58-val/10
+    def sx(u):return 13+140*u/H
+    def sy(val):return 58-val/10
     S.poly([(13,sy(V0)),(sx(H),sy(Vc)),(sx(H),58),(13,58)],.18,LT,fill='#EFF4F5',close=True)
-    S.poly([(sx(750),sy(Vprime)),(sx(usplit),sy(Vcs0)),(sx(750),sy(Vcs0))],.23,RED,fill='#DB9482',close=True)
+    S.poly([(sx(h/2),sy(Vprime)),(sx(usplit),sy(Vcs0)),(sx(h/2),sy(Vcs0))],.23,RED,fill='#DB9482',close=True)
     S.line(13,58,161,58,.27,DK);S.arrow(161,58,0,2)
     S.line(13,58,13,2.5,.25,DK);S.arrow(13,2.5,-90,2)
     S.line(13,sy(V0),sx(H),sy(Vc),.46,BL)
     S.text(1,3.8,'V/kN',2.96,'l',DK,True)
-    S.text(14.5,4.8,'489.25',2.98,'l',DK)
-    for uu,yy in [(750,Vprime),(usplit,Vcs0),(ucon,Vlim),(H,Vc)]:S.line(sx(uu),sy(yy),sx(uu),58,.18,ST,(2,.8))
+    S.text(14.5,4.8,f'{V0:.2f}',2.98,'l',DK)
+    for uu,yy in [(h/2,Vprime),(usplit,Vcs0),(ucon,Vlim),(H,Vc)]:S.line(sx(uu),sy(yy),sx(uu),58,.18,ST,(2,.8))
     for val,st in [(Vcs0,usplit),(Vlim,ucon)]:
         S.line(13,sy(val),sx(st),sy(val),.23,CY,(3,.7))
-    S.text(sx(H)+1.2,sy(Vc)-4.5,'131.81',2.92,'r',BL)
-    S.text(sx(750)-1.6,13.8,'V′',3.06,'r',RED,bg=True)
-    S.lead((sx(940),sy(449)),(39,5.7),75,'分给斜筋 23.09 kN',2.96,'r',RED)
-    S.text(73,28.8,'Vcs 分配线 438.80',3.13,col=CY)
+    S.text(sx(H)+1.2,sy(Vc)-4.5,f'{Vc:.2f}',2.92,'r',BL)
+    S.text(sx(h/2)-1.6,13.8,'V′',3.06,'r',RED,bg=True)
+    S.lead((sx(h/2+.3*(usplit-h/2)),sy(Vcs0+.44*(Vprime-Vcs0))),(39,5.7),75,f'分给斜筋 {Vprime-Vcs0:.2f} kN',2.96,'r',RED)
+    S.text(73,28.8,f'Vcs 分配线 {Vcs0:.2f}',3.13,col=CY)
     S.lead((sx(usplit),sy(Vcs0)),(46,28.8),57,'',2.5,'l',CY)
-    S.text(88,36.2,'构造界限 208.39',3.1,col=CY,bg=WHITE)
+    S.text(88,36.2,f'构造界限 {Vlim:.2f}',3.1,col=CY,bg=WHITE)
     S.text(133.5,52,'可按构造配箍',2.88,col=MUT)
-    for pos,t in [(0,'0'),(750,'750'),(usplit,'1383.2'),(4900,'4900'),(ucon,'7700.3'),(9800,'9800')]:
+    for pos in (0,h/2,usplit,H/2,ucon,H):
+        t=f'{pos:.1f}' if pos in (usplit,ucon) else f'{pos:g}'
         S.text(sx(pos)+(.85 if pos==usplit else 0),62.3,t,2.63)
     S.text(164,66.6,'u/mm',2.65,'r')
     S.finish()
@@ -824,71 +900,40 @@ def bookfigures():
 
     S=new('05-anchor',67,'端部同心弯锚与斜筋焊接')
     # 端部纵向截断放大，竖向省略一段。
-    X=lambda u:33+u/6
-    def Y(yy):return 7+yy/6 if yy<500 else 60-(1500-yy)/6
-    S.poly([(74,7),(X(-180),7),(X(-180),60),(74,60)],.4,K)
+    def X(u):return 33+u/6
+    def Y(yy):return 7+yy/6 if yy<500 else 60-(h-yy)/6
+    S.poly([(74,7),(X(-a),7),(X(-a),60),(74,60)],.4,K)
     S.cl(X(0),6.2,63)
-    S.line(X(-150),Y(top),74,Y(top),2.4,BL)
+    S.line(X(left_bar),Y(top),74,Y(top),2.4,BL)
     for j,rr in enumerate([r1,r2]):
         S.poly([(X(xx),Y(yy)) for xx,yy in straightmain(rr)[:-1]]+[(74,Y(endyc+rr))],2.4,DK)
     S.rect(9,28,26,3.5,0,fill=WHITE)
     for zz in (28,31.5):S.poly([(9,zz),(16,zz),(18,zz-1.2),(20,zz+1),(22,zz),(35,zz)],.24,ST)
-    S.poly([(X(xx),Y(yy)) for xx,yy in profile(extras[0])[:26]]+[(X(90),Y(aux_top+90))],.49,CY)
-    S.text(49,12,'N9    2Φ25',2.87,'l',BL)
+    S.poly([(X(xx),Y(yy)) for xx,yy in profile(extras[0])[:26]]+[(X(90),Y(bar.aux_top+90))],.49,CY)
+    S.text(49,12,f'N9    {spec(9)}',2.87,'l',BL)
     S.text(51,26.2,'N7 内侧',2.9,'l',CY)
-    S.text(38,41,'R84 / R115.6',2.88,'l')
+    S.text(38,41,f'R{r2:g} / R{r1:g}',2.88,'l')
     S.text(46,49,'N2',2.68,'l')
     S.text(58,56,'N1',2.68,'l')
     S.text(4.7,21,'梁端',2.74,angle=90)
     S.text(36,35,'支座线',2.7,'l',MUT)
-    S.dx(X(-180),X(0),4.7,7,'180',2.75)
-    S.text(83,6,'支座外伸仅 180 mm',3.7,'l',BL,True)
-    notes=['N1、N2 下部直段均伸过支座 12 mm 后起弧，',
-           '两道圆弧同心，竖肢中心到支座分别为 127.6、',
-           '96.0 mm。竖肢上伸至 N9 下缘，并与 N9 连接。',
+    S.dx(X(-a),X(0),4.7,7,f'{a:g}',2.75)
+    S.text(83,6,f'支座外伸仅 {a:g} mm',3.7,'l',BL,True)
+    notes=[f'N1、N2 下部直段均伸过支座 {-endxc:g} mm 后起弧，',
+           f'两道圆弧同心，竖肢中心到支座分别为 {r1-endxc:.1f}、',
+           f'{r2-endxc:.1f} mm。竖肢上伸至 N9 下缘，并与 N9 连接。',
            'N7 在骨架内侧焊接。上折点在支座中心，',
-           '弧切距 43.5 mm，加直段 100 mm 后，距梁端',
-           '仍有 36.5 mm。下端平直 200 mm，焊至 N2。']
+           f'弧切距 {extras[0].cut:.1f} mm，加直段 {extras[0].legs:g} mm 后，距梁端',
+           f'仍有 {a+extras[0].start:.1f} mm。下端平直 {extras[0].straight:g} mm，焊至 N2。']
     for j,t in enumerate(notes):S.text(83,15+j*7.3+(j>=3)*4.1,t,3.06,'l',limit=81)
     S.finish()
 
-    S=new('05b-weld',36,'N7 专设斜筋的横向焊接定位')
-    cy=17.5
-    S.text(26,3.2,'A    上端接 N9',3.3,bold=True,col=BL)
-    S.text(80,3.2,'B    下端接 N2',3.3,bold=True,col=BL)
-    for cx in (26,80):
-        S.cl(cx,6.3,32.8,.11)
-        S.line(cx-19,cy,cx+19,cy,.10,ST,(4,1,.7,1))
-    for sign in [-1,1]:
-        # A 图在直立肢处截断，取 N7 锚固段投影。B 图只保留底部两层纵筋。
-        S.circle(26+sign*44/4,cy,14.2/4,.1,DK,DK)
-        S.circle(26+sign*26/4,cy+8.6/4,5.75/4,.1,CY,CY)
-        S.circle(80+sign*44/4,cy,15.8/4,.1,DK,DK)
-        S.circle(80+sign*44/4,cy+31.6/4,15.8/4,.1,DK,DK)
-        S.circle(80+sign*26/4,cy-11.9/4,5.75/4,.1,CY,CY)
-    left=hoop()[:26]+[(-64,top+41)]
-    for k in (1,-1):
-        curve=[(26+k*z/4,cy+(Y-top)/4) for z,Y in left]
-        if k==-1:S.poly(curve[:2],2.68,WHITE)
-        S.poly(curve,1.85,BL)
-    S.lead((10.1,23.4),(7.2,25.2),.65,'N10',2.8,'l',BL)
-    S.lead((33.1,20.6),(43.9,25.4),51.0,'N7',2.9,'r',CY)
-    S.lead((73.5,13.4),(67,9.5),58,'N7',2.9,'l',CY)
-    S.lead((94.8,18.1),(100.2,21),105.2,'N2',2.8,'r')
-    S.lead((94.3,27.1),(99,30.2),105.2,'N1',2.8,'r')
-    S.text(26,33,'N10 两钩尾沿梁长错开',2.85,col=MUT)
-    S.text(80,33,'N8 同理，下端改接 N5',2.85,col=MUT)
-    S.line(108.1,3,108.1,33.5,.22,LT)
-    S.text(112,4.4,'钢筋中心的相对位置',3.38,'l',BL,True)
-    for j,txt in enumerate(['向肋轴内移 18 mm。','上端比 N9 低 8.6 mm。','下端比 N2 高 11.9 mm。','两侧 N7 中心间距 52 mm。']):
-        S.text(112,11.8+6.5*j,txt,3.03,'l',limit=53)
-    S.finish()
-
     S=new('06-inclined',65,'距支座半梁高处斜截面')
-    s=checks[0];X=lambda u:10+u/31
-    Y=lambda r:8+r/31
-    S.rect(10,8,148,1500/31,.32,DK)
-    S.line(X(0),Y(750),X(4560),Y(750),.15,ST,(4,.9,.7,.9))
+    s=next(r for r in checks if r['label']=='h/2')
+    def X(u):return 10+u/31
+    def Y(r):return 8+r/31
+    S.rect(10,8,148,h/31,.32,DK)
+    S.line(X(0),Y(h/2),X(4560),Y(h/2),.15,ST,(4,.9,.7,.9))
     for v in bends:
         if v.no==6:continue
         pts=[(X(u),Y(r)) for u,r in profile(v) if 0<=u<=4550]
@@ -896,16 +941,16 @@ def bookfigures():
         S.poly(pts,.45,K if v.layer else CY)
         labelpos=780 if v.no==4 else (510 if v.no==5 else 255)
         S.text(X(v.up+labelpos)-2.3,Y(v.ytop+labelpos)+2,v.id,2.96,col=K,angle=-45,bg=True)
-    S.line(X(0),Y(1450),X(4550),Y(1450),.52,DK)
-    S.line(X(0),Y(1418.4),X(4550),Y(1418.4),.52,DK)
-    S.line(X(750),Y(end['h0']),X(s['t']),8,.63,RED)
+    S.line(X(0),Y(bottom),X(4550),Y(bottom),.52,DK)
+    S.line(X(0),Y(h-rise[1]),X(4550),Y(h-rise[1]),.52,DK)
+    S.line(X(s['s']),Y(end['h0']),X(s['t']),8,.63,RED)
     for i,U in s['hits'].items():
         v=next(t for t in bends if t.id==i)
         S.circle(X(U),Y(v.ytop+U-v.up),1.,.25,RED,WHITE)
     S.text(X(s['s'])-1,49,'B',3.35,'r',RED,True,bg=True)
-    S.text(X(s['t'])+1,4.2,'A   u = 3274.68',2.92,'l',RED,True)
-    S.dx(X(0),X(750),63,56.7,'750',2.86)
-    S.dx(X(750),X(s['t']),63,56.7,'C = 2524.68',2.86)
+    S.text(X(s['t'])+1,4.2,f"A   u = {s['t']:.2f}",2.92,'l',RED,True)
+    S.dx(X(0),X(s['s']),63,56.7,f"{s['s']:g}",2.86)
+    S.dx(X(s['s']),X(s['t']),63,56.7,f"C = {s['C']:.2f}",2.86)
     S.text(13,4.2,'左支座',3.04,'l',K)
     S.text(142,42,'相交点',2.85,col=RED,bg=True)
     S.circle(134,42,1.,.25,RED,WHITE)
@@ -917,27 +962,27 @@ def bookfigures():
         S.line(xx,6,xx,12,.15,ST)
         S.arrow(xx,12,90,1.44,ST)
     S.line(7,6,158.2,6,.2,ST)
-    S.text(82.6,2.8,'q = 16.4736 kN/m',3.17,col=BL,bold=True)
+    S.text(82.6,2.8,f'q = {hoist.qk:.4f} kN/m',3.17,col=BL,bold=True)
     S.rect(7,12,151.2,3.4,.34,K,FILL)
     for xx in (16,149.2):S.pin(xx,15.4,.94)
-    S.dx(7,16,24.5,15.4,'400',2.65)
-    S.dx(16,149.2,24.5,19.2,'19160',2.84)
-    S.dx(149.2,158.2,24.5,15.4,'400',2.65)
+    S.dx(7,16,24.5,15.4,f'{hoist.lift:g}',2.65)
+    S.dx(16,149.2,24.5,19.2,f'{hoist.span*1000:g}',2.84)
+    S.dx(149.2,158.2,24.5,15.4,f'{hoist.lift:g}',2.65)
     S.line(7,33,158.2,33,.22,MUT)
     S.poly([(7,33),(16,31.5)]+[(16+133.2*j/120,31.5+20*j/120*(2-2*j/120)*2) for j in range(121)]+[(158.2,33)],.46,BL)
-    S.text(82.6,43.9,'+754.63 kN·m',3.37,col=BL,bold=True)
-    S.text(21,29.6,'−1.32',2.79,col=RED)
-    S.text(144,29.6,'−1.32',2.79,col=RED)
+    S.text(82.6,43.9,f'+{hoist.Mpos:.2f} kN·m',3.37,col=BL,bold=True)
+    S.text(21,29.6,f'−{abs(hoist.Mneg):.2f}',2.79,col=RED)
+    S.text(144,29.6,f'−{abs(hoist.Mneg):.2f}',2.79,col=RED)
     S.text(9,52,'负弯矩示意放大',2.8,'l',MUT)
     S.text(157,52,'正弯矩向下',2.8,'r',MUT)
     S.finish()
 
     S=new('08-camber',38,'预拱度放样')
-    xx=lambda u:7+152*u/L
-    yy=lambda u:29-deform['adopt']*shape(u)*.52
+    def xx(u):return 7+152*u/L
+    def yy(u):return 29-deform['adopt']*shape(u)*.52
     S.line(7,29,159,29,.3,K)
     S.poly([(xx(u),yy(u)) for u in range(0,L+1,70)],.5,BL)
-    for u in range(0,L+1,2450):
+    for u in (round(L*j/8) for j in range(9)):
         S.line(xx(u),yy(u),xx(u),29,.18,MUT,(1.5,.9))
         S.circle(xx(u),yy(u),.63,.12,BL,BL)
         S.text(xx(u),yy(u)-3.7,f"{deform['adopt']*shape(u):.1f}",3.03,col=BL,bold=True)
@@ -946,5 +991,5 @@ def bookfigures():
     S.text(159,5,'里程 / mm',2.95,'r',MUT)
     S.finish()
 if __name__=='__main__':
-    prove();paper();graph();bookfigures()
+    paper();graph();bookfigures()
 

@@ -1,11 +1,12 @@
-#set document(title:"结构设计原理 B 课程设计评分表",author:"万崇文")
+#import "参数.typ": info
+#set document(title:info.course+" 评分表",author:info.name)
 #set page(paper:"a4",margin:(x:18mm,top:16mm,bottom:13mm))
 #set text(font:("Times New Roman","Songti SC","Source Han Sans"),lang:"zh",region:"CN",size:11pt,fill:black)
 #set par(leading:6pt,justify:false)
 #align(center,text(size:19pt,weight:"bold",tracking:1.8pt)[课程设计评分表])
 #v(4.5mm)
 #grid(columns:(1fr, 1fr),
-  [学生学号　#underline[　202401150107　]], [学生姓名　#underline[　　万崇文　　]])
+  [学生学号　#underline[　#info.student　]], [学生姓名　#underline[　　#info.name　　]])
 #v(3.2mm)
 #let blank=([],[],[],[],[],[])
 #set table(stroke:0.55pt,inset:(x:1.65mm,y:1.35mm),align:(x,y)=>if x==0 or y<=2 {center+horizon}else{left+horizon})
@@ -17,8 +18,8 @@
     rows:(17mm,10mm,9mm,22mm,7mm,35mm,7mm,23mm,7mm,26mm,7mm,12mm,48mm),
     table.cell(stroke:.85pt)[*设计题目*\ #text(size:9.5pt)[（参数）]],
     table.cell(colspan:5,align:left+horizon,stroke:.85pt,inset:(x:3mm,y:1mm))[
-      #text(size:11pt)[*钢筋混凝土简支 T 梁设计*]\
-      安全等级为二级、C35 混凝土、HRB400 钢筋，参数序号 2
+      #text(size:11pt)[*#info.shortTitle*]\
+      安全等级为#info.grade、#info.concrete 混凝土、#info.main 钢筋，参数序号 #info.group
     ],
     [*考查内容*],[*优秀*],[*良好*],[*中等*],[*及格*],[*不及格*],
     table.cell(colspan:6)[请在相应等级栏画（√）],
