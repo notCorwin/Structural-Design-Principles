@@ -23,6 +23,8 @@ data = read_data()
 info = SimpleNamespace(**data['项目'])
 geo = SimpleNamespace(**data['几何'])
 bar = SimpleNamespace(**data['构造'])
+coef = SimpleNamespace(**data['计算系数'])
+scheme = SimpleNamespace(**data['布置选择'])
 load = SimpleNamespace(**data['题设与组合'])
 shear = SimpleNamespace(**data['抗剪设计'])
 hoist = SimpleNamespace(**data['起吊主拉'])
@@ -48,11 +50,13 @@ drawing_title = info.title.removesuffix('设计') + '配筋图'
 def layers(u,physical=False):return layer_count(u,primary,physical)
 def shape(u):return envelope_factor(u,L)
 def moment(u):return Md*shape(u)
-def main_spec(u):return f'{2*layers(u,True)}Φ{d:g}'
+def main_spec(u):return f'{scheme.columns*layers(u,True)}Φ{d:g}'
 def spec(no):
     row=steel[no-1]
     symbol='Φ' if row['mat']==HR else 'φ'
     return f"{row['num']}{symbol}{row['d']}"
+def span_points():
+    return (L*j/280 for j in range(281))
 def locations(values):return '、'.join(f'{v:g}' for v in values)
 sections=[(0,'1-1','支座',main_spec(0)),(H/2,'2-2','四分点',f'{main_spec(H/2)} + 2Φ{d:g} 斜段'),
           (H,'3-3','跨中',main_spec(H))]
@@ -374,7 +378,7 @@ def paper():
     S.dx(left,right,50.3,42.7,f'{L}   支座中心距',2.7)
     S.cl(centre,y-2.4,y+h/100+1.8)
     S.line(left,38.3,right,38.3,.14,ST,(4,.9,.6,.9),'axis')
-    S.poly([(left+m/100,38.3-deform['adopt']*shape(m)/10) for m in range(0,L+1,70)],.25,BL,'barref')
+    S.poly([(left+m/100,38.3-deform['adopt']*shape(m)/10) for m in span_points()],.25,BL,'barref')
     S.text(centre,31.65,f"预拱 {deform['adopt']:.1f}   二次抛物线（竖向示意放大 10 倍）",2.56,col=BL,bg=True)
     for num in (1,3):
         S.text(left+num*L/400,39.8,f"{num}/4 跨 {deform['quarter']:.1f}",2.32,col=BL)
@@ -409,7 +413,7 @@ def paper():
     y=132.
     half(S,x,y,50)
     S.text(197,139,f'2N9 Φ{d9:g}',2.65,bg=True)
-    S.text(197,154.3,f'{main_spec(H)}   两列六层',2.7,bg=True)
+    S.text(197,154.3,f'{main_spec(H)}   {scheme.columns} 列 {len(rise)} 层',2.7,bg=True)
     S.text(29.8,145,'支座',2.6,angle=90,col=MUT)
     S.dy(y,y+h/50,27.3,x-a/50,str(h),2.4)
     s=0
@@ -436,7 +440,7 @@ def paper():
     S.text(119,206.8,'45°',2.6,bg=True)
     S.text(136,199.4,f'R{primary[0].R:g}',2.7,bold=True)
     S.text(129,219.1,'下部直段长度取两圆弧切点间距',2.45)
-    S.text(129,224.1,'上端直锚 10d，与 N9 双面焊',2.44,col=MUT)
+    S.text(129,224.1,f'上端直锚 {coef.top_leg:g}d，与 N9 双面焊',2.44,col=MUT)
     rows=[['编号','上折 u','下折 u','斜直段','底直段']]
     for i in primary:rows.append([i.id,f'{i.up:.1f}',f'{i.low:.0f}',f'{i.oblique:.1f}',f'{i.straight:.1f}'])
     table(S,156,192,[12,18,17,19,22],[6.3]*5,rows,font=2.52,align='crrrr')
@@ -450,7 +454,7 @@ def paper():
     for ii,v in enumerate(['编号   上折 u    下折 u',*[f'{i.id}    {i.up:5g}      {i.low:.1f}' for i in extras]]):
         S.text(58,241.1+6*ii,v,2.62,'l',BL if not ii else K,bold=not ii,limit=40)
     S.text(60.5,260.7,f'距肋轴 {zaux:g}，上距顶 {bar.aux_top:g}，下距顶 {locations([v.y for v in extras])}',2.33)
-    S.text(60.5,265.2,f'上焊 N9，下分别焊 N2、N5 内侧，双面焊长 {5*bar.dh:g}',2.4)
+    S.text(60.5,265.2,f'上焊 N9，下分别焊 N2、N5 内侧，双面焊长 {coef.weld_factor*bar.dh:g}',2.4)
     # 07 双肢 U 箍
     S.heading(105,234,'07','N10 U 箍',f'φ{bar.dt:g}')
     S.poly([(112,245.3),(115.4,241.9)]+seq(117.3,243.8,2.7,225,360)+
@@ -462,10 +466,14 @@ def paper():
         S.text(124,241+j*5.25,t,2.52,'l',K if j else BL)
     # 08 直筋
     S.heading(156,234,'08','纵向直筋与翼板横筋','中心线长度')
+    spacing=waist_y[2]-waist_y[1]
+    waist_note=locations(waist_y)
+    if all(math.isclose(v-u,spacing) for u,v in zip(waist_y[1:-2],waist_y[2:-1])):
+        waist_note=f"{locations(waist_y[:2])} 至 {waist_y[-2]:g} @{spacing:g}、{waist_y[-1]:g}"
     straight={
         9:f"顶距 {top:g}",
-        11:f"顶距 {locations(waist_y[:2])} 至 {waist_y[-2]} @{waist_y[2]-waist_y[1]}、{waist_y[-1]}",
-        12:f"梁端 {bar.wing_first} 起，纵距 {bar.wing_pitch}",
+        11:f"顶距 {waist_note}",
+        12:f"梁端 {bar.wing_first:g} 起，纵距 {bar.wing_pitch}",
         13:f"距肋轴 ±({bar.wing_z[0]:g}+{bar.long_pitch}i)，i=0~{len(bar.wing_z)-1}",
         14:f"顶距 {locations(extra_y)}"}
     for j,(no,detail) in enumerate(straight.items()):
@@ -502,7 +510,7 @@ def paper():
            f"最外层保护层不小于 {load.cover_min:g}。N11、N14 置箍外，N1 中心距底 {bar.a1:g}，箍底净保护层 {data['保护层与净距']['bottom']:.1f}。",
            f'N12、N13 距顶 {bar.wing_top:g}、{bar.wing_long:g}，均为构造筋。侧筋距肋轴 {bar.side_z:g}，距梁端 {bar.first:g} 起。',
 
-           '弯折处设侧焊缝。斜筋与纵筋双面焊 5d，纵筋间短焊缝 2.5d，单面加倍。',
+           f'弯折处设侧焊缝。斜筋与纵筋双面焊 {coef.weld_factor:g}d，纵筋间短焊缝 2.5d，单面加倍。',
            '纵向接长优先闪光对焊，避开高应力区。同段 35d 且不小于 500，受拉接头 ≤50%。',
            'N1、N2 均伸过支座上弯。左半弯点定位见 05、06，右半对称。禁止浮筋。',
            f'吊装按距两端 {hoist.lift:g} 的对称吊点验算，达到设计强度后起吊。支点预拱为零。',
@@ -612,7 +620,7 @@ def model(doc):
         f'U 箍 {bar.stW:g}x{bar.stH:g}，R{stR:g}，135° 钩，直尾 {hook_tail:g}，沿梁长错开。',
         f'N7、N8 距肋轴 {zaux:g}，分别下焊至 N2、N5，均上焊 N9。',
         f'图中 Φ 为 {HR}，φ 为 {HP}。最外层保护层不小于 {load.cover_min:g}。',
-        f'N14 每端每侧 {len(extra_y)} 根，长 {bar.extra_len}，距顶 {locations(extra_y)}，距梁端 {bar.first:g} 起。',
+        f'N14 每端每侧 {len(extra_y)} 根，长 {bar.extra_len:g}，距顶 {locations(extra_y)}，距梁端 {bar.first:g} 起。',
         '题设尺寸和等级存在规范差异，详见计算书第 8.2 节。']):
 
         label(12200,-8440-j*245,s,104)
@@ -708,10 +716,10 @@ def graph():
     S.text(X(H)+9.8,Y+5.1,'u/mm',2.91,'r',DK,bg=True)
     # 四分点和跨中单独标注，避免同整米刻度重叠。
     ticks={u for u in range(0,int(H),1000) if min(abs(H/2-u),H-u)>500}
-    for u in sorted(ticks | {int(H/2),int(H)}):
+    for u in sorted(ticks | {H/2,H}):
         S.line(X(u),Y-1,X(u),Y+1.1,.26,DK)
-        S.text(X(u) if u not in (0,H) else X(u)-4.5,Y+3.65,u,2.72,bg=True)
-    for m in range(200,3201,200):
+        S.text(X(u) if u not in (0,H) else X(u)-4.5,Y+3.65,f'{u:g}',2.72,bg=True)
+    for m in range(200,int((axis_end-Y)*geo.mscale),200):
         S.line(x-1,P(m),x+1.35,P(m),.24,DK)
         S.text(x-3.2,P(m),m,2.85,'r',K,bg=True)
     S.line(X(H/2),Y+6,X(H/2),P(moment(H/2)),.2,MUT,(4,.85,.75,.85))
@@ -733,7 +741,7 @@ def graph():
     for j,(xx,yy) in enumerate(crv[2:-1]):
         S.circle(xx,yy,.76,.23,DK,DK)
         S.text(xx+(1 if j%2 else -1.8),yy+(3.64 if j%2 else -3.65),str(1+j//2)+('' if j%2 else '′'),3.2,bold=True,bg=True)
-    S.poly([(X(u),P(moment(u))) for u in range(0,int(H)+1,10)],.66,BL)
+    S.poly([(X(u),P(moment(u))) for u in [*range(0,math.ceil(H),10),H]],.66,BL)
     for k,q in sec.items():
         if q['inter'] is not None:S.circle(X(q['inter']),P(q['Mu']),.94,.33,BL,WHITE)
     for u in (H/2,H):
@@ -981,12 +989,12 @@ def bookfigures():
     def xx(u):return 7+152*u/L
     def yy(u):return 29-deform['adopt']*shape(u)*.52
     S.line(7,29,159,29,.3,K)
-    S.poly([(xx(u),yy(u)) for u in range(0,L+1,70)],.5,BL)
-    for u in (round(L*j/8) for j in range(9)):
+    S.poly([(xx(u),yy(u)) for u in span_points()],.5,BL)
+    for u in (L*j/8 for j in range(9)):
         S.line(xx(u),yy(u),xx(u),29,.18,MUT,(1.5,.9))
         S.circle(xx(u),yy(u),.63,.12,BL,BL)
         S.text(xx(u),yy(u)-3.7,f"{deform['adopt']*shape(u):.1f}",3.03,col=BL,bold=True)
-        S.text(xx(u),33.4,str(u),2.71)
+        S.text(xx(u),33.4,f'{u:g}',2.71)
     S.text(6,5,'上拱 / mm',2.95,'l',MUT)
     S.text(159,5,'里程 / mm',2.95,'r',MUT)
     S.finish()

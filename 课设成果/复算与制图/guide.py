@@ -1,7 +1,7 @@
 """由同一份题设和计算结果生成使用说明，避免再次手录表格与图纸数据。"""
 from types import SimpleNamespace
 
-from project import BOOK, CAD, DATA, MOMENT, PLAN, SCORE, TASK, MOMENT_SIZE, PLAN_SIZE
+from project import BOOK, CAD, DATA, MOMENT, PLAN, SCORE, TASK, SNAPSHOT, LAUNCH, MOMENT_SIZE, PLAN_SIZE
 
 
 def guide(data):
@@ -11,13 +11,16 @@ def guide(data):
     bar = SimpleNamespace(**data["构造"])
     sv = SimpleNamespace(**data["抗剪设计"])
     lift = SimpleNamespace(**data["起吊主拉"])
-    mid, end = data["正截面"]["6"], data["正截面"]["2"]
-    strength = min(row["reserve"] for row in data["弯点检查"])
+    levels = list(data["正截面"].values())
+    end, mid = levels[0], levels[-1]
+    checks = data["自动验算"]
+    strength = checks["reserve"]["value"]
+    columns = data["布置选择"]["columns"]
     stress, neg = data["起吊正弯矩"][-1], data["起吊负弯矩"]
     df, amount = data["挠度"], data["数量"]
     mass = amount["分级质量kg"]
-    crack = max(row["w"] for row in data["裂缝"])
-    nominal = max(row["nom"] for row in data["裂缝"])
+    crack = checks["crack"]["value"]
+    nominal = checks["nominal"]["value"]
     width, height = MOMENT_SIZE
     return f"""# {p.title}
 
@@ -46,34 +49,35 @@ def guide(data):
 | 核对项 | 第 {p.group} 组计算值 | 正文页脚 |
 | --- | --- | --- |
 | 跨中基本、频遇、准永久弯矩 | {m.Md:.2f}、{m.Ms:.2f}、{m.Ml:.2f} kN·m | 01 |
-| 纵筋 | 跨中 {2*mid['k']}Φ{bar.d:g}，支座 {2*end['k']}Φ{bar.d:g}。N3～N6 各 2Φ{bar.d:g} 弯起，N9 为 2Φ{bar.d9:g} 架立筋 | 02～03、05 |
+| 纵筋 | 跨中 {columns*mid['k']}Φ{bar.d:g}，支座 {columns*end['k']}Φ{bar.d:g}。N3～N6 各 2Φ{bar.d:g} 弯起，N9 为 2Φ{bar.d9:g} 架立筋 | 02～03、05 |
 | 抗弯 | 跨中 {mid['Mu']:.2f} kN·m。仅计完整水平主筋时，下切点最小余量 {strength:.2f} kN·m | 06～07 |
 | 抗剪 | {p.tie} 双肢 φ{bar.dt:g}，端部 {sv.sv1:g} mm，一般区 {sv.sv2:g} mm，共 {len(data['箍筋站位'])} 道。N7、N8 每端各 2Φ{bar.dh:g} | 04～05、08 |
 | 吊装 | 上缘压应力 {stress['sc']:.2f} MPa，最低排拉应力 {stress['sb']:.2f} MPa，吊点 N9 拉应力 {neg['ss']:.4f} MPa | 09～10 |
 | 最大裂缝宽度 | 按主筋外径量取为 {crack:.5f} mm，按公称直径量取为 {nominal:.5f} mm | 11 |
-| 挠度与上拱 | 活载长期挠度 {df['wq']:.2f} mm，限值 {g.L/600:.2f} mm。跨中上拱 {df['adopt']:.1f} mm，四分点 {df['quarter']:.1f} mm | 12～13 |
+| 挠度与上拱 | 活载长期挠度 {df['wq']:.2f} mm，限值 {df['limit']:.2f} mm。跨中上拱 {df['adopt']:.1f} mm，四分点 {df['quarter']:.1f} mm | 12～13 |
 | 净量 | {p.main} 为 {mass[p.main]:.2f} kg，{p.tie} 为 {mass[p.tie]:.2f} kg，合计 {amount['总kg']:.2f} kg。{p.concrete} 为 {amount['混凝土m3']:.5f} m³ | 14 |
 
 **仅供本次课程设计。** 题设材料、耐久性、翼缘端厚、结构等级和适用跨径的差异见[第 8.2 节](<{BOOK}#page=23>)。两组补充对照仅保存在数值文件里。不能直接用于施工或吊装。
 
 起吊按两端各距梁端 {lift.lift:g} mm、重度 {lift.gs:g} kN/m³、自重动力系数 {lift.dyn:g} 计算，假定起吊时达到设计取值。题设仅有弯剪包络，斜截面另按不计斜筋的抗剪下限复核。翼板按构造配筋。净量不计横隔梁、湿接缝、接头增量、损耗或临时设施。
 
-## 数据来源与复算
+## 一键复算
 
-- 课程目录的 AGENTS.md 提供个人信息、分组和分配条件。《{TASK.removesuffix('.md')}》表 1、表 2 提供截面与荷载，指导教师及专业等取自同一任务书。评分表和前置资料依照课程原件排版。
-- [project.py](<复算与制图/project.py>) 按组号选取荷载，再按跨径选截面。[beam.py](<复算与制图/beam.py>) 统一计算并生成[校核与坐标.json](<复算与制图/{DATA}>)。评分表、计算书、插图、M-01、S-01、DXF 和本说明都读取该文件。请从上游修改并整套重建。
-- 解压后若没有上述两份原始文件，重建会使用数值文件中保存的“原始资料”。缺少其中一份、题设与结果过期或分配条件超出本方案范围时，校核会提示。请勿把本方案直接套用于其他分组。
+在本机双击 [一键复算.command](<复算与制图/{LAUNCH}>)。程序会重新试配纵筋，确定弯点、箍距及道数，计算内力、抗力、应力、裂缝、挠度和材料量。当前题设共有 {len(checks)} 项数值判定，使用未舍入的计算值。整套 PDF、插图、DXF、说明和压缩包经核对后一起更新。若重算或校核失败，原有正式成果保留。
 
-在[复算与制图](<复算与制图/>) 目录运行以下命令。数值核对只用 Python 标准库。完整重建在同级新目录输出，并自动校验 PDF 和 DXF。
+- **题设**　课程目录中的 AGENTS.md 提供个人分配条件，《{TASK.removesuffix('.md')}》表 1、表 2 提供截面和荷载。[project.py](<复算与制图/project.py>) 先按组号取荷载，再按跨径取截面。单独解压且两份原件均不在时，使用[{SNAPSHOT}](<复算与制图/{SNAPSHOT}>)。只缺一份时停止。
+- **设计选择**　[design.py](<复算与制图/design.py>) 集中保存材料参数、系数、候选钢筋、箍距和优先放样位置。[beam.py](<复算与制图/beam.py>) 在本题两列、两排通长筋及四排弯起筋的方案内求解。按抗弯、裂缝和搭叠条件求弯点范围。优先沿用原放样位置，超出范围时自动调整，未指定位置时按可行区间中点取整，无解则停止。其他分组或骨架需另行设计。
+- **结果**　[{DATA}](<复算与制图/{DATA}>) 由程序生成，含试配、弯点范围、各项实算值及限值。改动题设后重新运行一键复算即可。请勿手改计算结果、图纸标注或汇总表。
 
-```sh
-python3 verify.py --numbers
-python3 -m pip install -r requirements.txt
-python3 verify.py
-python3 rebuild.py
-```
+在[复算与制图](<复算与制图/>) 目录也可直接运行命令。
 
-重建时可用 `--out 新目录` 指定输出位置，另加 `--zip 新文件.zip` 可打包并逐文件核对。独立核验压缩包用 `python3 verify.py --zip 压缩包路径`。
+| 命令 | 用途 |
+| --- | --- |
+| `python3 rebuild.py --update` | 重新计算并更新正式成果及同名压缩包 |
+| `python3 rebuild.py --out 新目录 --zip 新文件.zip` | 另存整套成果，保留正式稿 |
+| `python3 verify.py --numbers` | 用独立算法核对现有数值，仅需 Python 标准库 |
+| `python3 verify.py --zip 压缩包路径` | 核对数值、图表和包内文件 |
+| `python3 -m unittest -v test_auto` | 用临时副本测试改题、误改结果和更新失败时的恢复 |
 
-本次使用 Python 3.13、Typst 0.15.1、宋体、楷体、思源黑体和 STIX Two Math。图纸使用 HarmonyOS Sans SC 及 MiSans。换电脑可用 BEAM_FONT 和 BEAM_BOLD 指定中文 TrueType 字体，换字体后复查页码和标注。
+本机使用 Python 3.13、Typst 0.15.1、宋体、楷体、思源黑体和 STIX Two Math。图纸使用 HarmonyOS Sans SC 及 MiSans。启动脚本优先用 uv 管理依赖，也可在 Python 环境中运行 `python3 -m pip install -r requirements.txt`。换电脑可用 BEAM_FONT 和 BEAM_BOLD 指定中文 TrueType 字体，换字体后复查页码和标注。
 """

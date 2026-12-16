@@ -1,10 +1,14 @@
 """原始题设的唯一入口。交付包脱离课程目录时使用随计算结果保存的题设快照。"""
+import hashlib
 import json
+from tempfile import NamedTemporaryFile
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DATA = "校核与坐标.json"
+SNAPSHOT = "题设快照.json"
+LAUNCH = "一键复算.command"
 GUIDE = "00 使用与打印说明.md"
 SCORE = "01 课程设计评分表.pdf"
 BOOK = "02 设计计算书.pdf"
@@ -19,7 +23,7 @@ TASK = "钢筋混凝土简支T梁主梁设计任务书.md"
 def assignment(folder=ROOT.parent.parent):
     student, task = folder / "AGENTS.md", folder / TASK
     if not student.exists() and not task.exists():
-        return json.loads((ROOT / DATA).read_text(encoding="utf-8"))["原始资料"]
+        return json.loads((ROOT / SNAPSHOT).read_text(encoding="utf-8"))
     # 缺一份文件、表头改动、行号重复时均停止，避免混用旧题设。
     for path in (student, task):
         if not path.is_file():
@@ -99,11 +103,39 @@ def select(source):
     return info, section, loads
 
 
+def signature(data, folder):
+    """核对原始输入、演算程序与全量结果，避免手改一处后仍能直接出图。"""
+    digest = hashlib.sha256()
+    for name in ("project.py", "design.py", "beam.py"):
+        digest.update((folder / name).read_text(encoding="utf-8").encode())
+    payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    digest.update(payload.encode())
+    return digest.hexdigest()
+
+
+def write_data(folder, data):
+    # 题设快照只在脱离课程目录时提供输入。任何时候均不从旧计算结果反推题设。
+    payload = {**data, "计算校验码": signature(data, folder)}
+    for filename, item in ((SNAPSHOT, data["原始资料"]), (DATA, payload)):
+        content = json.dumps(item, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+        path = folder / filename
+        if path.exists() and path.read_text(encoding="utf-8") == content:
+            continue
+        with NamedTemporaryFile(dir=folder, mode="w", encoding="utf-8", delete=False) as temp:
+            temp.write(content)
+        Path(temp.name).chmod(0o644)
+        Path(temp.name).replace(path)
+
+
 def read_data(folder=ROOT):
     data = json.loads((folder / DATA).read_text(encoding="utf-8"))
     source = assignment()
-    if data["原始资料"] != source or data["项目"] != select(source)[0]:
-        raise ValueError("人员或题设已变化，请运行 rebuild.py 重新生成整套成果")
+    if (data["原始资料"] != source or data["项目"] != select(source)[0]
+            or json.loads((folder / SNAPSHOT).read_text(encoding="utf-8")) != source):
+        raise ValueError("人员、任务书或题设快照已变化，请重新执行一键复算")
+    stamp = data.pop("计算校验码", None)
+    if signature(data, folder) != stamp:
+        raise ValueError("计算程序或结果已变化，请执行一键复算，不要直接改动结果文件")
     return data
 
 
@@ -112,19 +144,20 @@ def envelope_factor(u, span):
 
 
 def layer_count(u, primary, physical=False):
-    return 2 + sum(u >= (v.tang if physical else v.low) - 1e-8 for v in primary)
+    return primary[0].layer - 1 + sum(u >= (v.tang if physical else v.low) - 1e-8 for v in primary)
 
 
 # 只带上正式稿的依赖，排除草稿、缓存和与课程无关的本机文件。
 DOCUMENTS = {"01-评分表.typ": SCORE, "02-计算书.typ": BOOK}
-SOURCES = (*DOCUMENTS, "参数.typ", "版式.typ", "前置资料.typ", "半跨简图.typ",
-           "project.py", "beam.py", "drawing.py", "guide.py", "verify.py", "rebuild.py", "requirements.txt")
+SOURCES = (LAUNCH, *DOCUMENTS, "参数.typ", "版式.typ", "前置资料.typ", "半跨简图.typ",
+           "project.py", "design.py", "beam.py", "drawing.py", "guide.py", "verify.py", "rebuild.py",
+           "test_auto.py", "requirements.txt")
 
 
 def release_files(folder):
     src = folder / ROOT.name
     files = [folder / name for name in (GUIDE, SCORE, BOOK, MOMENT, PLAN, CAD)]
-    files.extend(src / name for name in (*SOURCES, DATA))
+    files.extend(src / name for name in (*SOURCES, SNAPSHOT, DATA))
     figures = {tag for name in SOURCES if name.endswith(".typ")
                for tag in re.findall(r'#art\("([^"]+)"', (src / name).read_text(encoding="utf-8"))}
     files.extend(src / "插图" / f"{tag}.pdf" for tag in sorted(figures))

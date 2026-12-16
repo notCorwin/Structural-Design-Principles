@@ -5,52 +5,65 @@ u 从左支座指向跨中，y 从梁顶向下，z 从腹板中心横向量。�
 """
 from __future__ import annotations
 from dataclasses import dataclass
-from math import pi, sin, tan, sqrt, isclose
-from project import DATA, ROOT, assignment, select, envelope_factor, layer_count
-import json
+from math import pi, sin, tan, sqrt, isclose, ceil, floor, isfinite
+from project import write_data, ROOT, assignment, select, envelope_factor, layer_count
+from design import (CONCRETE, STEEL, OUTER, IMPORTANCE, layout, rule, require,
+                    area as Abar, clamp_rho, crack_width, screen, cage, mesh, stirrup_plan)
 
 source = assignment()
 info, section_row, load_row = select(source)
-# 长度在任务书中为 m，计算时统一为 mm。表 2 的支点、跨中剪力已经是设计值。
 standard = int(section_row[0])
 L0, L = (round(float(m) * 1000) for m in section_row[1:3])
 h, bi, b, edge, root = map(int, section_row[3:])
 a, H = (L0-L)/2, L/2
 G, Qp, Qi, Q, V0, Vc = map(float, load_row[2:8])
+require(all(isfinite(v) and v > 0 for v in (G,Qp,Qi,Q,V0,Vc)) and V0 > Vc and Qi >= Q,
+        "请检查表 2 的荷载、计冲击列与支点及跨中剪力")
+require(0 < L < L0 and 0 < b < bi and 0 < edge <= root < h and 0 < layout.lift < L0/4,
+        "请检查表 1 的跨度、截面尺寸及吊点位置")
 HR, HP = info['main'], info['tie']
-g0, gs, dyn, lift = 1., 26., 1.2, 400.
-gammaG, gammaQ, psi, frequent, quasi = 1.2, 1.4, .75, .7, .4
-eta, cover_min, steel_density = 1.60, 25., 7850.
-xscale, mscale = 25, 20  # M-01 每毫米代表的长度（mm）、弯矩（kN·m）
-# 材料、规格与几何。主筋按公称截面计面积，按教材外径计构造。
-fck, ftk, fcd, ftd, fcu, Ec = 23.4, 2.20, 16.1, 1.52, float(info['concrete'][1:]), 31500.
-Es, Ev, fs, fv, xi_b = 200000., 210000., 330., 250., .53
+g0, gs, dyn, lift = IMPORTANCE[info['grade']], rule.gs, rule.dyn, layout.lift
+gammaG, gammaQ, psi, frequent, quasi = rule.gammaG, rule.gammaQ, rule.psi, rule.frequent, rule.quasi
+cover_min, steel_density = rule.cover_min, rule.density
+xscale, mscale = layout.xscale, layout.mscale
+concrete = CONCRETE[info['concrete']]
+fck, ftk, fcd, ftd, Ec, eta = (concrete[k] for k in ('fck','ftk','fcd','ftd','Ec','eta'))
+fcu = float(info['concrete'][1:])
+Es, fs, xi_b = STEEL[HR]
+Ev, fv = STEEL[HP]
 fsk, fvk = float(HR[3:]), float(HP[3:])
 n = Es/Ec
-d, do, a1, z, top, first, tail = 28., 31.6, 50., 44., 67.6, 30., 280.
-dh, dt, dw = 10., 8., 6.
-side_z, wing_top, wing_long = 71., 32., 42.4
-d12, d13, od10, od8 = 10., 8., 11.5, 9.2
-wing_pitch, wing_first, long_pitch, long_count = 200, 80, 150, 7
-wing_stations = list(range(wing_first, L0, wing_pitch))
-wing_z = [b/2 + j*long_pitch for j in range(long_count)]
-d9,od9 = 25.,28.4                   # N9 架立筋的公称直径、排布外径
-zaux, aux_top, aux_rise = 26., 76.2, 11.9
-upper_main = top + (od9+do)/2        # N3~6 上肢中心距顶
-c = a1-do/2
-cnom = a1-d/2
 hef = (edge+root)/2
-bf = min(L/3, bi, b+12*hef)
+bf = min(L/3, bi, b+rule.flange_factor*hef)
 A = b*h + (bi-b)*hef
 vol = A*L0*1e-9
 g = gs*A*1e-6
-M0 = gammaG*G + gammaQ*Qi + psi*gammaQ*Qp
+components = (gammaG*G, gammaQ*Qi, psi*gammaQ*Qp)
+M0 = sum(components)
 Md = g0*M0
 Ms, Ml = G + frequent*Q + quasi*Qp, G + quasi*(Q+Qp)
-C2 = 1+.5*Ml/Ms
-def Abar(dia): return pi*dia*dia/4
-As2, Asv = 2*Abar(d), 2*Abar(dt)
-rise = [a1+i*do for i in range(6)]  # 各层距底
+C2 = 1+rule.long_ratio*Ml/Ms
+require(0 < Ml < Ms < Md, "荷载组合顺序异常，请检查题设")
+require(0 < b < bf < bi, "截面超出本题有效翼缘及翼板超宽的布筋模型")
+
+# 先试配，后布置。以下主筋规格、层数、外径和轴线全部来自选中的同一行。
+work_cover = cover_min + layout.allowance
+trials, chosen, comparison = screen(h=h,b=b,bf=bf,hef=hef,fcd=fcd,fs=fs,Es=Es,xi_b=xi_b,
+                                    Md=Md,Ms=Ms,C2=C2,cover=work_cover)
+d, do, a1 = chosen['d'], chosen['od'], chosen['a']
+k0, km, cols = layout.support_layers, chosen['k'], layout.columns
+require((k0,km,cols)==(2,6,2),"本题图号与钢筋表要求两列、六层、两排通长筋")
+levels = range(k0,km+1)
+top, first, tail = layout.top, layout.first, rule.top_leg*d
+dh, dt, dw, d9, d12, d13 = layout.dh, layout.dt, layout.dw, layout.d9, layout.d12, layout.d13
+od9, od10, od8, od_aux = OUTER[d9], OUTER[d12], OUTER[d13], OUTER[dh]
+stR, side_z, z, zaux, aux_top, aux_rise, wing_top, wing_long = cage(b,do,work_cover)
+wing_pitch, long_pitch = layout.wing_pitch, layout.long_pitch
+wing_first, wing_stations, wing_z, waist_y, extra_y = mesh(L0,bi,b,h,work_cover)
+upper_main = top + (od9+do)/2
+c, cnom = a1-do/2, a1-d/2
+As2, Asv = cols*Abar(d), 2*Abar(dt)
+rise = [a1+i*do for i in range(km)]
 def shape(u): return envelope_factor(u,L)
 def moment(u,peak=Md): return peak*shape(u)
 def shear(u): return V0-(V0-Vc)*u/H
@@ -60,40 +73,43 @@ def meet(Mu,peak=Md):
 # 试配与各层截面。只计完整、水平的受拉主筋。
 def size(h0,peak=Md,F=fcd,Bf=bf,Hf=hef):
     bound = F*Bf*Hf*(h0-Hf/2)/1e6
-    assert peak < bound
+    require(peak < bound, "预估内力超过第一类 T 形截面适用范围，请复核截面")
     x = h0-sqrt(h0*h0-2*peak*1e6/(F*Bf))
-    return dict(h0=h0,limit=bound,x=x,As=F*Bf*x/fs)
-trial = size(h-(cover_min+dt+.07*h))
+    return dict(ac=h-h0,h0=h0,limit=bound,x=x,As=F*Bf*x/fs)
+trial = size(h-(cover_min+dt+rule.trial_ratio*h))
 def section(k,F=fcd,Bf=bf,Hf=hef):
     As = k*As2
     ac = sum(rise[:k])/k
     h0 = h-ac
     x = fs*As/(F*Bf)
-    assert 0 < x <= min(Hf,xi_b*h0)
+    require(0 < x <= min(Hf,xi_b*h0),f'{k} 层主筋的受压区高度超出适用范围')
     mu = fs*As*(h0-x/2)*1e-6
     p = 100*As/b/h0
-    return dict(k=k,As=As,ac=ac,h0=h0,x=x,xi=x/h0,p=p,pc=min(2.5,p),Mu=mu,inter=meet(mu))
-sec = {k:section(k) for k in range(2,7)}
-mid, end = sec[6],sec[2]
-rho_min = max(45*ftd/fs,.2)
+    return dict(k=k,As=As,ac=ac,h0=h0,x=x,xi=x/h0,p=p,pc=min(rule.pct_cap,p),Mu=mu,inter=meet(mu))
+sec = {k:section(k) for k in levels}
+mid, end = sec[km],sec[k0]
+for k,row in sec.items():
+    row['increment']=row['Mu']-sec[k-1]['Mu'] if k>k0 else None
+rho_min = max(rule.min_factor*ftd/fs,rule.min_pct)
 # 9.3.7 腹板两侧通长纵筋，端部另设短筋，使支点段加密并增加截面面积。
-waist_y = (200,400,540,680,820,960,1100,1300)
-extra_y = (300,1200)
-extra_len = 2200
-extra_end = -a+first+extra_len
 overwidth=(bi-bf)/2
 inner=edge+(root-edge)*(bi-bf)/(bi-b)
 clearance = dict(bottom=c-dt,side=b/2-side_z-dw/2,net=2*z-do,top=wing_top-od10/2,
                  flange_bottom=edge-wing_long-od8/2,overwidth=overwidth,inner=inner,
                  main_side=b/2-z-do/2,tie_gap=side_z-dw/2-dt-z-do/2,
-                 required=.004*overwidth*(edge+inner)/2,waist=2*len(waist_y)*Abar(dw),waist_end=2*(len(waist_y)+len(extra_y))*Abar(dw),extra=2*Abar(d13))
+                 net_min=max(rule.clear_min,rule.clear_factor*d),side_min=rule.side_min*b*h,side_max=rule.side_max*b*h,
+                 required=rule.wing_min*overwidth*(edge+inner)/2,waist=2*len(waist_y)*Abar(dw),
+                 waist_end=2*(len(waist_y)+len(extra_y))*Abar(dw))
+outer_count=sum(zz>=bf/2 for zz in wing_z)
+clearance.update(outer_count=outer_count,extra=outer_count*Abar(d13))
 # a1 为 N1 轴线距底，N1/N2 在同一竖面内按同心圆上弯，顶端接 N9。
-endxc, r2 = -12.,3*d
+endxc, r2 = -layout.corner_offset,(rule.inner_factor+1)*d/2
 r1 = r2+do
 endyc = h-rise[1]-r2
 endtop = top+od9/2
 endleg = endyc-endtop
 zerox = L-2*endxc
+clearance['face']=a+endxc-r1-do/2
 
 @dataclass(frozen=True)
 class Bend:
@@ -108,7 +124,7 @@ class Bend:
     @property
     def diameter(self): return d if self.layer else dh
     @property
-    def R(self): return 10.5*self.diameter
+    def R(self): return rule.bend_factor*self.diameter
     @property
     def cut(self): return self.R*tan(pi/8)
     @property
@@ -120,17 +136,17 @@ class Bend:
     @property
     def tang(self): return self.low+self.cut
     @property
-    def legs(self): return tail if self.layer else 10*dh
+    def legs(self): return tail if self.layer else rule.top_leg*dh
     @property
     def start(self): return self.up-self.cut-self.legs
     @property
-    def stop(self): return L-self.start if self.layer else self.tang+20*dh
+    def stop(self): return L-self.start if self.layer else self.tang+rule.low_leg*dh
     @property
     def oblique(self): return self.D*sqrt(2)-2*self.cut
     @property
     def arcs(self): return self.R*pi/2
     @property
-    def straight(self): return L-2*self.tang if self.layer else 20*dh
+    def straight(self): return L-2*self.tang if self.layer else rule.low_leg*dh
     @property
     def length(self):
         return self.straight+(2 if self.layer else 1)*(self.legs+self.oblique+self.arcs)
@@ -140,13 +156,63 @@ class Bend:
 def mainbend(k,low):
     y=h-rise[k-1]
     return Bend(k,k,y,low-(y-upper_main))
-primary=[mainbend(k,u) for k,u in enumerate([1720,2760,3800,5550],3)]
-extras=[Bend(7,0,h-rise[1]-aux_rise,0.),Bend(8,0,h-rise[4]-aux_rise,3300.)]
+def crack(k,u,cover=c,ms=Ms,ml=Ml):
+    p=sec[k]
+    Ate=2*b*p['ac']
+    rho=p['As']/Ate
+    ss=moment(u,ms)*1e6/(rule.crack_lever*p['As']*p['h0'])
+    w=crack_width(1+rule.long_ratio*ml/ms,ss,Es,cover,d,rho)
+    return dict(k=k,u=u,Ate=Ate,rho=rho,rho_used=clamp_rho(rho),sig=ss,w=w,ms=moment(u,ms))
+
+def setout(target, lower, upper, name):
+    """在可行闭区间内取距原放样目标最近的整步里程。"""
+    target=(upper+lower)/2 if target is None else target
+    step=layout.setout_step
+    lo,hi=ceil(lower/step)*step, floor(upper/step)*step
+    require(lo<=hi, f'{name} 没有可用的整步弯点，计算范围 {lower:.1f}～{upper:.1f} mm')
+    return max(lo,min(hi,round(target/step)*step))
+
+def arrange():
+    # 抗力交点、下切点、充分利用点和上一排衔接共同限制下折点。
+    n7=Bend(7,0,h-rise[1]-aux_rise,0.)
+    rows=[]
+    limits=[]
+    for k,target in enumerate(layout.lower_targets,k0+1):
+        probe=mainbend(k,0.)
+        un,uf=sec[k-1]['inter'],sec[k]['inter']
+        require(un is not None, f'N{k} 前一级抗力已覆盖跨中，需重新确定弯起排数')
+        prev=rows[-1] if rows else n7
+        lo=max(probe.D+probe.cut+probe.legs-a+cover_min,prev.up+probe.D)
+        hi=min(un-probe.cut, (uf if uf is not None else H)-sec[k]['h0']/2-probe.cut)
+        # 裂缝与该处的弯矩包络成正比。对前一级水平筋，在下切点反求允许里程。
+        peak_width=crack(k-1,H,max(c,cnom))['w']
+        crack_at=meet(rule.crack_max,peak_width)
+        crack_limit=(H if crack_at is None else crack_at)-probe.cut
+        hi=min(hi,crack_limit)
+        if rows:
+            lo=max(lo, prev.low + probe.y-h/2)
+        if k<km:
+            hi=min(hi, prev.low + probe.D)
+        else:
+            # 四分点落在最后一排的斜直段，和 S-01 的截面编号一致。
+            lo=max(lo,H/2+probe.cut/sqrt(2))
+            hi=min(hi,H/2+probe.D-probe.cut/sqrt(2))
+        station=setout(target,lo,hi,probe.id)
+        rows.append(mainbend(k,station))
+        limits.append(dict(id=probe.id,lower=lo,upper=hi,crack_limit=crack_limit,target=target,station=station))
+    n8=Bend(8,0,h-rise[km-2]-aux_rise,0.)
+    lo=max(rows[-2].up,rows[-1].up-n8.D)
+    hi=min(rows[-2].low,rows[-1].up)
+    up=setout(layout.aux_upper,lo,hi,n8.id)
+    limits.append(dict(id=n8.id,lower=lo,upper=hi,target=layout.aux_upper,station=up))
+    return rows,[n7,Bend(8,0,n8.y,up)],limits
+
+primary,extras,setout_limits=arrange()
 bends=sorted(primary+extras,key=lambda s:s.up)
 def layers(u,physical=False):
     return layer_count(u,primary,physical)
 def resist(u,sections=sec):
-    result=sections[2]['Mu']
+    result=sections[k0]['Mu']
     for i in primary:
         result+=(sections[i.layer]['Mu']-sections[i.layer-1]['Mu'])*max(0,min(1,(u-i.cross)/(i.low-i.cross)))
     return result
@@ -154,46 +220,76 @@ def bentcheck(i,sections=sec,peak=Md):
     p,q=sections[i.layer-1],sections[i.layer]
     un, uf=meet(p['Mu'],peak),meet(q['Mu'],peak)
     # 无交点意味着整跨不需要该排或不能充分利用，跨中只作距离参照。
-    return dict(id=i.id,un=un,uf=uf,s1=(uf or H)-i.low,half=q['h0']/2,
+    return dict(id=i.id,before=p['Mu'],applied=moment(i.tang,peak),un=un,uf=uf,s1=(uf or H)-i.low,half=q['h0']/2,
                 outside=(un or H)-i.cross,arc_clear=(uf or H)-i.tang-q['h0']/2,
                 reserve=p['Mu']-moment(i.tang,peak))
 bent=[bentcheck(i) for i in primary]
 
-# 剪力设计，按 5.2.13 法用 95% 的混凝土与箍筋份额。
-xi = .95
+# 由间距上限、支座加密长度、抗剪下限和全梁对称条件求整道箍筋。
+xi = rule.shear_share
+alpha = rule.alpha1*rule.alpha3
 Vprime = shear(h/2)
 Vcs0=xi*Vprime
-Vlim=.5e-3*ftd*b*mid['h0']
-Vmax=.51e-3*sqrt(fcu)*b*mid['h0']
+Vlim=rule.shear_limit*1e-3*ftd*b*mid['h0']
+Vmax=rule.shear_size*1e-3*sqrt(fcu)*b*mid['h0']
+require(Vc<Vlim<V0, "构造配箍界限不在半跨内，需复核配箍分区")
 ucon=(V0-Vlim)/(V0-Vc)*H
 usplit=(V0-Vcs0)/(V0-Vc)*H
-svmax=(.2e-6*1.1**2*(2+.6*end['pc'])*sqrt(fcu)*Asv*fv*b*end['h0']**2/Vcs0**2)
-sv1, sv2, uchange = 100.,150.,1550.
-n1, n2 = round((uchange+a-first)/sv1), round((H-uchange)/sv2)
+svmax=(rule.sv_factor*1e-6*alpha**2*(2+rule.shear_slope*end['pc'])*sqrt(fcu)
+       *Asv*fv*b*end['h0']**2/(g0*Vcs0)**2)
+sv_bound=min(svmax,h/2,rule.sv_abs_max,Asv/(b*rule.sv_min))
+def vcs(h0,p,sv,strength=fcu):
+    return rule.shear_conc*1e-3*alpha*b*h0*sqrt((2+rule.shear_slope*p)*sqrt(strength)*Asv/(b*sv)*fv)
+def floor_strength(pitch):
+    return vcs(mid['h0'],end['pc'],pitch)
+sv1,sv2,uchange,n1,n2=stirrup_plan(start=first-a,half=H,h=h,max_pitch=sv_bound,
+                                    shear=shear,resistance=floor_strength)
 stirrups = [-a+first+j*sv1 for j in range(n1+1)]+[uchange+j*sv2 for j in range(1,n2+1)]
 stirrups=stirrups+[L-x for x in reversed(stirrups[:-1])]
-def vcs(h0,p,sv=sv2,strength=fcu):
-    return .45e-3*1.1*b*h0*sqrt((2+.6*p)*sqrt(strength)*Asv/(b*sv)*fv)
-Vfloor=vcs(mid['h0'],end['pc'])
-sbmult=.75e-3*fs*sin(pi/4)
+extra_end=uchange+layout.end_extension
+extra_len=extra_end+a-first
+Vfloor=floor_strength(sv2)
+sbmult=rule.shear_bar*1e-3*fs*sin(pi/4)
 shares=[]
 for j,i in enumerate(bends):
     pos=h/2 if not j else bends[j-1].low
     vsb=max(0,shear(pos)-Vcs0)
     shares.append(dict(id=i.id,read=pos,V=vsb,need=vsb/sbmult,have=2*Abar(i.diameter),
                        overlap=(bends[j-1].low-i.up if j else 0)))
+def projection(s,initial):
+    """先按课本迭代。遇到慢收敛或跨排振荡，逐段固定有效高度求根，避免跨突变点插值。"""
+    def target(t,h0):
+        return s+rule.proj_factor*min(moment(t)*1000/shear(t),rule.m_cap*h0)
+    t=s+initial
+    for count in range(1,17):
+        if t>H:
+            break
+        nxt=target(t,sec[layers(t)]['h0'])
+        if abs(nxt-t)<1e-8:
+            return t,count
+        t=nxt
+    cuts=[s]+[v.low for v in primary if v.low>s]+[H]
+    for lo,hi in zip(cuts,cuts[1:]):
+        k=layers(lo)
+        height=sec[k]['h0']
+        hi=min(hi,s+rule.proj_factor*rule.m_cap*height)
+        if hi<lo or target(lo,height)<lo or target(hi,height)>hi:
+            continue
+        while hi-lo>1e-9:
+            count+=1
+            t=(lo+hi)/2
+            if target(t,height)>t: lo=t
+            else: hi=t
+        if layers(hi)==k and abs(hi-target(hi,height))<1e-8:
+            return hi,count
+    raise ValueError(f"斜截面起点 {s:g} mm 在半跨内没有满足投影方程和分段有效高度的解")
+
 def inclined(s):
-    # B 为控制点、A 为剪压区上端。反复更新 A，直至 c=0.6 min(m,3) h0(A)。
-    # 任务书没有另给剪力同载弯矩，主表只作包络配对；再独立用 Vcs 下界。
-    t=s+sec[layers(s)]['h0']
-    for it in range(100):
-        at=sec[layers(t)]
-        m=moment(t)*1000/shear(t)/at['h0']
-        tnew=s+.6*min(m,3)*at['h0']
-        if abs(tnew-t)<1e-7: break
-        t=tnew
-    else: raise ValueError('投影长度未收敛')
-    assert t<=H
+    # B 为控制点、A 为剪压区上端。任务书未给同载弯矩，另用 Vcs 下界独立核对。
+    initial=sec[layers(s)]['h0']
+    t,iterations=projection(s,initial)
+    at=sec[layers(t)]
+    m=moment(t)*1000/shear(t)/at['h0']
     foot=sec[layers(s-1e-5)]
     ht=at['h0']
     C=t-s
@@ -204,8 +300,8 @@ def inclined(s):
         off=v.cut/sqrt(2)
         if s<meetu<t and v.up+off<meetu<v.low-off: hits[v.id]=meetu
     area=sum(2*Abar(v.diameter) for v in bends if v.id in hits)
-    vc=vcs(ht,foot['pc'])
-    return dict(s=s,t=t,h0=ht,m=m,C=C,V=shear(t),M=moment(t),p=foot['pc'],hits=hits,Asb=area,
+    vc=vcs(ht,foot['pc'],sv2)
+    return dict(s=s,t=t,h0=ht,m=m,m_used=min(m,rule.m_cap),initial=initial,t0=s+initial,iterations=iterations,C=C,V=shear(t),M=moment(t),p=foot['pc'],hits=hits,Asb=area,
                 Vcs=vc,Vsb=sbmult*area,Vu=vc+sbmult*area)
 controls=sorted([(h/2,'h/2'),(uchange,'变箍')]+[(v.low,v.id) for v in bends])
 checks=[dict(label=label,**inclined(s)) for s,label in controls]
@@ -232,7 +328,7 @@ def hoistM(u):
     x=(u+a-lift)/1000
     return Mneg+qk*x*(liftspan-x)/2 if x>=0 else -qk*((u+a)/1000)**2/2
 liftrows=[]
-for k,t in zip(range(2,7),[v.tang for v in primary]+[H]):
+for k,t in zip(levels,[v.tang for v in primary]+[H]):
     p=sec[k]
     cr=cracked(bf,hef,p['As'],p['h0'],n)
     liftrows.append(dict(k=k,t=t,**cr,**stresses(hoistM(t),cr,p['h0'],h-a1)))
@@ -242,17 +338,10 @@ stneg=stresses(Mneg,crneg,h-top,h-top)
 # 用三角形压应力时合力深度不超过 x/3（上宽下窄），取全梁保守力臂。
 zmin=min([sec[r['k']]['h0']-r['x']/3 for r in liftrows]+[h-top-crneg['x']/3])
 tau=Vt*1000/(b*zmin)
-taus=Asv*.75*fvk/(b*sv2)
+taus=Asv*rule.steel_stress*fvk/(b*sv2)
 
-def crack(k,u,cover=c,ms=Ms,ml=Ml):
-    p=sec[k]
-    Ate=2*b*p['ac']
-    rho=p['As']/Ate
-    ss=moment(u,ms)*1e6/(.87*p['As']*p['h0'])
-    w=(1+.5*ml/ms)*ss/Es*(cover+1.3*d)/(.36+1.7*max(.01,min(.1,rho)))
-    return dict(k=k,u=u,Ate=Ate,rho=rho,sig=ss,w=w,ms=moment(u,ms))
 cracks=[dict(**crack(k,u),nom=crack(k,u,cnom)['w'])
-        for k,u in zip(range(2,7),[i.tang for i in primary]+[H])]
+        for k,u in zip(levels,[i.tang for i in primary]+[H])]
 def deflect(E=Ec,ft=ftk,eta=eta,hf=hef,mg=G,ms=Ms,As=mid['As'],h0=mid['h0']):
     ratio=Es/E
     cr=cracked(bi,hf,As,h0,ratio)
@@ -266,22 +355,25 @@ def deflect(E=Ec,ft=ftk,eta=eta,hf=hef,mg=G,ms=Ms,As=mid['As'],h0=mid['h0']):
     S0=(bi*y*y-(bi-b)*(y-hf)**2)/2
     gamma=2*S0/W0
     Mcr=gamma*ft*W0/1e6
-    B0=.95*E*I0
+    B0=rule.stiffness*E*I0
     r=min(1.,(Mcr/ms)**2)
     B=B0/(r+(1-r)*B0/Bcr)
     factor=5/48*1e6*L**2*eta/B
     wl,wg,wq=factor*ms,factor*mg,factor*(ms-mg)
-    cam=wg+.5*wq if wl>L/1600 else 0.
+    need=wl>L/rule.camber_divisor
+    cam=wg+rule.camber_live*wq if need else 0.
+    adopt=round(cam,1)
     return dict(**cr,area=area,y=y,I0=I0,S0=S0,W0=W0,gamma=gamma,Mcr=Mcr,B0=B0,Bcr=Bcr,r=r,
-                B=B,wl=wl,wg=wg,wq=wq,cam=cam,adopt=round(cam,1),quarter=round(.75*round(cam,1),1),eta=eta)
+                B=B,wl=wl,wg=wg,wq=wq,cam=cam,adopt=adopt,quarter=round(shape(H/2)*adopt,1),eta=eta,
+                cracked=ms>Mcr,steel=steel,one_minus_r=1-r,limit=L/rule.deflection_divisor,
+                threshold=L/rule.camber_divisor,need=need)
 deform=deflect()
 
 
 # 数量均按中心线总长计，不含接头增量、损耗、临时吊具、湿接缝和横隔梁。
 # 仅计纵向弯剪，不按扭转或计算需压筋的封闭箍情形。双肢 U 箍上钩前后错开。
-stR=20.
 stW,stH=2*(z+stR),(h-a1+stR)-(top-stR)
-hook_tail = 56.
+hook_tail = layout.hook_tail_factor*dt
 stL=2*(stH-2*stR)+(stW-2*stR)+2.5*pi*stR+2*hook_tail
 def bar(i,title,grade,dia,pieces,length):
     lm=pieces*length/1000
@@ -314,100 +406,128 @@ def gridrecord(u):
                 cam=deform['adopt']*shape(u))
 
 # 条件变化的独立比较。保留题给汽、人作用，不改正稿。加厚引起的增量按简支均布估计。
-def option(newedge,grade1=1.1):
+def option(newedge,grade1=IMPORTANCE['一级']):
+    alt=CONCRETE[rule.min_grade]
     hf=(newedge+root)/2
-    width=min(b+12*hf,bi,L/3)
+    width=min(b+rule.flange_factor*hf,bi,L/3)
     dq=(bi-b)*(hf-hef)*1e-6*gs
     dg=dq*(L/1000)**2/8
     mm=grade1*(M0+gammaG*dg)
     ss=Ms+dg
-    table={k:section(k,18.4,width,hf) for k in range(2,7)}
+    table={k:section(k,alt['fcd'],width,hf) for k in levels}
     bent2=[bentcheck(i,table,mm) for i in primary]
     vx=grade1*(Vprime+gammaG*dq*(H-h/2)/1000)
     w=max(crack(row['k'],row['u'],c,ss,Ml+dg)['w'] for row in cracks)
     wn=max(crack(row['k'],row['u'],cnom,ss,Ml+dg)['w'] for row in cracks)
-    df=deflect(32500,2.40,1.45,hf,G+dg,ss)
-    # 分段比较下界。A<=1550 全段加密；A>1550 时用一般区最疏间距。
+    df=deflect(alt['Ec'],alt['ftk'],alt['eta'],hf,G+dg,ss)
+    # 按当前变箍里程分段比较抗剪下界。
     v1=grade1*(V0+gammaG*dq*H/1000)
     v2=grade1*(shear(uchange)+gammaG*dq*(H-uchange)/1000)
-    return dict(edge=newedge,hef=hf,bf=width,dq=dq,dG=dg,M=mm,V=vx,Mu=table[6]['Mu'],
-                minFlex=min([i['reserve'] for i in bent2]+[table[6]['Mu']-mm]),
-                Va=v1,Vb=v2,Ra=vcs(mid['h0'],end['pc'],sv1,40),Rb=vcs(mid['h0'],end['pc'],sv2,40),
+    return dict(edge=newedge,hef=hf,bf=width,dq=dq,dG=dg,M=mm,V=vx,Mu=table[km]['Mu'],
+                minFlex=min([i['reserve'] for i in bent2]+[table[km]['Mu']-mm]),
+                Va=v1,Vb=v2,Ra=vcs(mid['h0'],end['pc'],sv1,float(rule.min_grade[1:])),Rb=vcs(mid['h0'],end['pc'],sv2,float(rule.min_grade[1:])),
                 w=w,wn=wn,wq=df['wq'],cam=df['cam'],Vcon=(A+dq*1e6/gs)*L0*1e-9)
-options=[option(100),option(140)]
-def screening():
-    """统一控制量筛选双列、同径焊接骨架。候选只筛跨中，主案再作各区段详算。"""
-    out=[]
-    for dia,od in [(d9,od9),(d,do),(32,35.8)]:
-        for k in (4,5,6):
-            # 按底部最外层约 26 mm 的相同工艺控制，轴线取整至上毫米。
-            cy=float(int(26+dt+od/2+.99999))
-            h0=h-cy-(k-1)*od/2
-            area=k*2*Abar(dia)
-            x=fs*area/(fcd*bf)
-            if x>hef: continue
-            mu=area*fs*(h0-x/2)/1e6
-            rho=min(.1,max(.01,area/(2*(h-h0)*b)))
-            w=C2*Ms*1e6/(.87*h0*area*Es)*(cy-od/2+1.3*dia)/(.36+1.7*rho)
-            gap=b-2*(26+dw+dt)-2*od
-            out.append(dict(d=dia,bars=2*k,a=cy,As=area,Mu=mu,w=w,gap=gap,
-                            ok=(mu>=Md and w<=.20 and gap>=max(40,1.25*dia))))
-    return sorted(out,key=lambda r:r['As'])
-trials=screening()
+options=[option(rule.edge_min),option(rule.edge_joint)]
 
-def prove():
-    # 用于回归检查。约束冲突单列在表外，不把课题指定的材料等条件判为合规。
-    assert 0 < Vc < V0 and 0 < Ml < Ms < Md and 0 < L < L0
-    assert 0 < b < bf < bi and 0 < edge <= hef <= root < h
-    best=next(v for v in trials if v['ok'])
-    assert (best['bars'],best['d'])==(2*mid['k'],d)
-    assert all(r['inter'] is not None for r in list(sec.values())[:-1])
-    assert max(cracks,key=lambda r:r['w'])['u']==H and deform['Mcr'] < Ms
-    assert wing_stations[-1] == L0-wing_first and wing_z[-1] < bi/2
-    assert isclose(sum(r['kg'] for r in by_size),total)
-    assert end['p']>=rho_min and mid['Mu']>Md
-    assert min(clearance[j] for j in ('bottom','side','top','flange_bottom'))>=cover_min
-    assert clearance['tie_gap'] >= 0 and isclose(side_z-dw/2, z+stR+dt/2)
-    assert isclose(clearance['side']+dw+dt+clearance['tie_gap']+do+(z-do/2), b/2)
-    assert 2*z-do >= max(40,1.25*d) and b*h*.001<=clearance['waist']<=b*h*.002
-    assert clearance['waist']<clearance['waist_end']<=b*h*.002 and extra_end>uchange
+# 同一套判定供计算书、校核与错误提示使用。以全精度比较，只在输出时取舍。
+def evaluate():
+    verdict = {}
+    def test(key, name, value, op, limit, unit=""):
+        ok = {">":value>limit, ">=":value>=limit, "<":value<limit, "<=":value<=limit}[op]
+        verdict[key]=dict(name=name, value=value, op=op, limit=limit, ok=ok, unit=unit)
+    test("first_type","试配截面弯矩",Md,"<",trial['limit'],"kN·m")
+    test("flex","跨中抗弯承载力",mid['Mu'],">",Md,"kN·m")
+    test("neutral","受压区高度",mid['x'],"<=",hef,"mm")
+    test("depth_ratio","相对受压区高度",mid['xi'],"<=",xi_b)
+    test("ratio","支座配筋率",end['p'],">=",rho_min,"%")
+    test("cover","最外层保护层",min(clearance[j] for j in ('bottom','side','top','flange_bottom','face')),">=",cover_min,"mm")
+    test("clear","主筋净距",clearance['net'],">=",clearance['net_min'],"mm")
+    test("aux_clear","专设斜筋横向净距",2*zaux-od_aux,">=",rule.clear_min,"mm")
+    test("waist","腹板侧筋面积",clearance['waist'],">=",clearance['side_min'],"mm²")
+    test("waist_end","端部侧筋面积",clearance['waist_end'],"<=",clearance['side_max'],"mm²")
+    test("extra","翼缘超宽区钢筋面积",clearance['extra'],">=",clearance['required'],"mm²")
+    test("through","支座通长筋比例",k0/km,">=",rule.through_fraction)
+    test("spacing","箍筋间距",sv2,"<=",sv_bound,"mm")
+    test("ties","一般区配箍率",Asv/(b*sv2),">=",rule.sv_min)
+    test("tie_d","箍筋直径",dt,">=",max(rule.sv_dmin,d/4),"mm")
+    test("size","腹板抗剪上限",Vmax,">",V0,"kN")
+    test("dense","端部抗剪下限",floor_strength(sv1),">",V0,"kN")
+    test("normal","一般区抗剪下限",Vfloor,">",shear(uchange),"kN")
+    test("inclined","斜截面最小抗剪余量",min(r['Vu']-r['V'] for r in checks),">",0,"kN")
+    test("without","不计斜筋的最小余量",min(r['Vcs']-r['V'] for r in checks),">",0,"kN")
+    test("area","各排斜筋最小面积余量",min(r['have']-r['need'] for r in shares),">=",0,"mm²")
+    test("overlap","各排最小搭叠量",min(r['overlap'] for r in shares[1:]),">=",0,"mm")
+    test("outside","梁轴交点最小外移量",min(r['outside'] for r in bent),">=",0,"mm")
+    test("arc","扣圆弧后最小净余",min(r['arc_clear'] for r in bent),">=",0,"mm")
+    test("reserve","下切点最小抗弯余量",min(r['reserve'] for r in bent),">",0,"kN·m")
+    test("concrete","起吊最大压应力",max(r['sc'] for r in liftrows+[stneg]),"<",rule.conc_stress*fck,"MPa")
+    test("steel","起吊最大拉应力",max(r['sb'] for r in liftrows+[stneg]),"<",rule.steel_stress*fsk,"MPa")
+    test("tension","起吊主拉应力上界",tau,"<",ftk,"MPa")
+    if tau > rule.tau_trigger*ftk:
+        test("tie_stress","起吊箍筋抗剪",taus,">=",tau,"MPa")
+    test("crack","按外径量取的最大裂缝",max(x['w'] for x in cracks),"<=",rule.crack_max,"mm")
+    test("nominal","按公称直径量取的最大裂缝",max(x['nom'] for x in cracks),"<=",rule.crack_max,"mm")
+    test("deflection","活载长期挠度",deform['wq'],"<=",deform['limit'],"mm")
+    return verdict
+
+
+def prove(verdict):
+    failed = [f"{v['name']}，实算 {v['value']:.7g} {v['unit']}，要求 {v['op']} {v['limit']:.7g} {v['unit']}"
+              for v in verdict.values() if not v['ok']]
+    require(not failed,"验算未通过，停止生成正式成果。\n"+"\n".join(failed))
+    require(isclose(chosen['Mu'],mid['Mu']) and isclose(chosen['w'],cracks[-1]['w']) and
+            isclose(chosen['nom'],cracks[-1]['nom']),"试配与详算不一致")
+    require(all(r['inter'] is not None for r in list(sec.values())[:-1]),"缺少逐级抗力交点")
+    require(isclose(wing_stations[-1],L0-wing_first) and wing_z[-1]<bi/2,"翼板筋端部或横向尺寸异常")
+    require(isclose(sum(r['kg'] for r in by_size),total),"材料分组与钢筋总质量不一致")
+    require(clearance['tie_gap']>=0 and isclose(side_z-dw/2,z+stR+dt/2),"箍筋与侧筋或主筋位置冲突")
+    require(isclose(clearance['side']+dw+dt+clearance['tie_gap']+do+(z-do/2),b/2),"腹板半宽尺寸链不闭合")
+    require(clearance['waist']<clearance['waist_end'] and uchange<extra_end<H,"支点侧筋加密段异常")
     near=sorted(waist_y+extra_y)
-    assert all(100<=v-u<=150 for u,v in zip(near,near[1:]))
-    assert all(v-u<=min(b,200) for u,v in zip(waist_y,waist_y[1:]))
-    assert clearance['extra']>clearance['required']
-    assert (2*stR-dt)>d and stH+dt<=h-50 and end['k']>=mid['k']/5
-    assert 2*zaux-od10>=40 and hook_tail>=5*dt
-    assert abs(((z-zaux)**2+aux_rise**2)**.5-(do+od10)/2)<.06
-    assert abs(((z-zaux)**2+(aux_top-top)**2)**.5-(od9+od10)/2)<.06
-    assert isclose(stirrups[n1],uchange) and isclose(stirrups[n1+n2],H)
-    assert len(set(stirrups))==len(stirrups)==2*(n1+n2)+1 and max(y-x for x,y in zip(stirrups,stirrups[1:]))==sv2
-    assert all(isclose(i+j,L) for i,j in zip(stirrups,reversed(stirrups)))
-    assert sv2<svmax and Asv/(b*sv2)>.0014 and Vmax>V0 and Vfloor>Vprime
-    assert all(x['Vcs']>x['V'] and x['Vu']>x['V'] for x in checks)
-    assert all(x['need']<=x['have'] and x['overlap']>=0 for x in shares)
-    assert all(x['outside']>0 and x['arc_clear']>0 and x['reserve']>0 for x in bent)
-    assert all(i.start>-a+cover_min and i.legs>=10*i.diameter and i.oblique>0 for i in bends)
-    assert all(x['sc']<.8*fck and x['sb']<.75*fsk for x in liftrows+[stneg])
-    assert tau < ftk and (tau<=.25*ftk or tau<=taus)
-    assert max(x['nom'] for x in cracks)<.20 and deform['wq']<L/600 and deform['wl']>L/1600
-    assert all(r['minFlex']>0 and r['Vb']<r['Rb'] and r['Va']<r['Ra'] for r in options)
-    # 手工图折线和更低的只计全水平主筋台阶均应包住作用包络。
+    require(all(rule.end_min<=v-u<=rule.end_max for u,v in zip(near,near[1:])),"支点侧筋竖向间距异常")
+    require(all(v-u<=min(b,rule.side_pitch) for u,v in zip(waist_y,waist_y[1:])),"通长侧筋竖距过大")
+    require(2*stR-dt>d and stH+dt<=h-2*cover_min and hook_tail>=5*dt,"箍筋内径、高度或钩尾不足")
+    require(abs(((z-zaux)**2+aux_rise**2)**.5-(do+od_aux)/2)<.06 and
+            abs(((z-zaux)**2+(aux_top-top)**2)**.5-(od9+od_aux)/2)<.06,"专设斜筋横向定位异常")
+    require(isclose(stirrups[n1],uchange) and isclose(stirrups[n1+n2],H),"变箍处或跨中缺箍")
+    require(len(set(stirrups))==len(stirrups)==2*(n1+n2)+1 and
+            max(y-x for x,y in zip(stirrups,stirrups[1:]))==sv2,"箍筋重叠或漏排")
+    require(all(isclose(i+j,L) for i,j in zip(stirrups,reversed(stirrups))),"箍筋未关于跨中对称")
+    require(all(i.start>=-a+cover_min and i.legs>=rule.top_leg*i.diameter and i.oblique>0 for i in bends),
+            "弯筋锚固或斜直段长度不足")
+    require(all(row['no']==num for num,row in enumerate(steel,1)),"钢筋编号不连续")
     for u in range(int(H)+1):
-        assert resist(u)>=moment(u) and sec[layers(u,True)]['Mu']>=moment(u)
-    assert all(row['no']==num for num,row in enumerate(steel,1))
+        require(resist(u)>=moment(u) and sec[layers(u,True)]['Mu']>=moment(u),f"里程 {u} mm 处抗力不足")
 
 def results():
-    prove()
-    return dict(原始资料=source,项目=info,
+    verdict=evaluate()
+    prove(verdict)
+    governing=max(cracks,key=lambda r:r['w'])
+    nominal=max(cracks,key=lambda r:r['nom'])
+    weakest=min(bent,key=lambda r:r['reserve'])
+    arm=min([dict(h0=sec[r['k']]['h0'],x=r['x']) for r in liftrows]+[dict(h0=h-top,x=crneg['x'])],
+            key=lambda r:r['h0']-r['x']/3)
+    return dict(原始资料=source,项目=info,计算系数=vars(rule),布置选择=vars(layout),自动验算=verdict,
+                 选筋=dict(chosen=chosen,comparison=comparison),弯点范围=setout_limits,
+                 控制值=dict(weakest=weakest,crack=governing,nominal=nominal,arm=arm,
+                            gap=primary[-1].up-primary[-2].low,crack_at_mid=governing['u']==H,
+                            force=fs*mid['As']/1000,flange_force=fcd*bf*hef/1000,
+                            height=h-a1,top_height=h-top,transformed=n*mid['As'],
+                            diameter=rule.crack_de*d,inner=(2*r2-d)/d,
+                            upper_case=crmid['xp']>hef,tie_check=tau>rule.tau_trigger*ftk,
+                            short_edge=edge<rule.edge_min,short_grade=fcu<float(rule.min_grade[1:]),
+                            long_span=standard>rule.ordinary_span,higher_grade=standard>=rule.grade_span),
                  几何=dict(standard=standard,L0=L0,L=L,h=h,bi=bi,b=b,edge=edge,root=root,
                          a=a,H=H,hef=hef,bf=bf,A=A,xscale=xscale,mscale=mscale),
                  材料=dict(fck=fck,ftk=ftk,fcd=fcd,ftd=ftd,fcu=fcu,Ec=Ec,Es=Es,Ev=Ev,fs=fs,fsk=fsk,
                          fv=fv,fvk=fvk,xi_b=xi_b,n=n,density=steel_density),
                  题设与组合=dict(G=G,Qp=Qp,Qi=Qi,Q=Q,g0=g0,gammaG=gammaG,gammaQ=gammaQ,psi=psi,
                               frequent=frequent,quasi=quasi,Md=Md,Ms=Ms,Ml=Ml,V0=V0,Vc=Vc,C2=C2,
-                              cover=c,nominal=cnom,cover_min=cover_min),
+                              cover=c,nominal=cnom,cover_min=cover_min,
+                              dead=components[0],vehicle=components[1],people=components[2],
+                              people_factor=psi*gammaQ,delta_v=V0-Vc),
                  构造=dict(d=d,do=do,a1=a1,z=z,top=top,first=first,tail=tail,dh=dh,dt=dt,dw=dw,
-                         d9=d9,od9=od9,d12=d12,d13=d13,od10=od10,od8=od8,side_z=side_z,
+                         d9=d9,od9=od9,d12=d12,d13=d13,od10=od10,od8=od8,od_aux=od_aux,side_z=side_z,
                          wing_top=wing_top,wing_long=wing_long,wing_pitch=wing_pitch,wing_first=wing_first,
                          wing_stations=wing_stations,wing_z=wing_z,long_pitch=long_pitch,
                          zaux=zaux,aux_top=aux_top,aux_rise=aux_rise,upper_main=upper_main,rise=rise,
@@ -417,17 +537,18 @@ def results():
                  试配=trials,初选=trial,正截面=sec,保护层与净距=clearance,腹板侧筋=dict(N11=waist_y,N14=extra_y,端段终点=extra_end),弯筋=[i.record() for i in bends],
                  弯点检查=bent,剪力分配=shares,
                  抗剪设计=dict(Vprime=Vprime,Vcs0=Vcs0,Vlim=Vlim,Vmax=Vmax,svmax=svmax,usplit=usplit,ucon=ucon,Vfloor=Vfloor,
-                            dense=vcs(mid['h0'],end['pc'],sv1),Vchange=shear(uchange),xi=xi,
+                            dense=floor_strength(sv1),spacing_limit=sv_bound,Vsb0=Vprime-Vcs0,alpha=alpha,Vchange=shear(uchange),xi=xi,
                             sv1=sv1,sv2=sv2,uchange=uchange,n1=n1,n2=n2,rho=Asv/(b*sv2)),
                  斜截面=checks,箍筋站位=stirrups,起吊正弯矩=liftrows,起吊负弯矩={**stneg,**crneg},
                  起吊主拉=dict(Vt=Vt,zmin=zmin,tau=tau,taus=taus,gs=gs,lift=lift,dyn=dyn,g=g,
-                            qk=qk,R=qk*L0/2000,span=liftspan,Mpos=Mpos,Mneg=Mneg),裂缝=cracks,挠度=deform,钢筋=steel,
-                 数量=dict(分规格=by_size,分级质量kg=mass,总kg=total,混凝土m3=vol),对照=options,
+                            weight=g*L0/1000,trigger=rule.tau_trigger*ftk,qk=qk,R=qk*L0/2000,span=liftspan,Mpos=Mpos,Mneg=Mneg),裂缝=cracks,挠度=deform,钢筋=steel,
+                 数量=dict(分规格=by_size,分级质量kg=mass,总kg=total,混凝土m3=vol,含钢量=total/vol),对照=options,
                  画图坐标=[gridrecord(u) for u in stations()])
 
 def save(folder=ROOT):
     data=results()
-    (folder/DATA).write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False)+'\n',encoding='utf-8')
+    write_data(folder,data)
+    print(f"自动试配 {chosen['bars']}Φ{d:g}，加密区至 {uchange:g} mm，箍筋 {len(stirrups)} 道，{len(data['自动验算'])} 项数值验算通过。")
     print(f"跨中 Md/Mu = {Md:.2f}/{mid['Mu']:.2f} kN·m，抗剪已核 {len(checks)} 处。")
     print(f"裂缝 {max(x['w'] for x in cracks):.5f} mm，活载长期挠度 {deform['wq']:.2f} mm，预拱 {deform['adopt']:.1f} mm。")
     print(f"一片梁混凝土 {vol:.5f} m³，钢筋 {total:.2f} kg。")

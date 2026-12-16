@@ -1,0 +1,122 @@
+"""在隔离目录模拟改题、手误及发布失败。运行 python3 -m unittest -v test_auto。"""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+import rebuild
+from project import DATA, ROOT, SNAPSHOT, SOURCES, assignment, select
+
+
+class Recalculation(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.src = self.root / "课设成果" / ROOT.name
+        self.src.mkdir(parents=True)
+        for name in SOURCES:
+            shutil.copy2(ROOT/name, self.src/name)
+        self.data = self.src / DATA
+        self.source = assignment()
+        _, self.geometry, self.loads = select(self.source)
+        self.write_input()
+
+    def write_input(self):
+        (self.src/SNAPSHOT).write_text(json.dumps(self.source, ensure_ascii=False), encoding="utf-8")
+
+    def execute(self, *args, expect_error=None):
+        result = subprocess.run([sys.executable, "-B", "-O", *args], cwd=self.src,
+                                capture_output=True, text=True, timeout=30)
+        if expect_error is None:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(expect_error, result.stderr)
+
+    def calculate(self):
+        self.write_input()
+        self.execute("beam.py")
+        self.execute("verify.py","--numbers")
+        return json.loads(self.data.read_text(encoding="utf-8"))
+
+    def test_fresh_start_and_changed_load(self):
+        before = self.calculate()
+        self.data.unlink()
+        self.loads[2] = str(float(self.loads[2])-1)
+        after = self.calculate()
+        a,b = [r["题设与组合"] for r in (before,after)]
+        self.assertAlmostEqual(a["Md"]-b["Md"], a["g0"]*a["gammaG"])
+        self.assertAlmostEqual(a["Ms"]-b["Ms"], 1)
+        self.assertLess(after["自动验算"]["crack"]["value"], before["自动验算"]["crack"]["value"])
+        self.assertLess(after["挠度"]["wl"],before["挠度"]["wl"])
+
+    def test_projection_and_stirrup_changes(self):
+        # 回归工况覆盖投影方程慢收敛、截断系数切换和变箍分界移动。
+        self.loads[2:8] = ["1052.83","139.25","963.47","808.60","489.25","131.81"]
+        lower = self.calculate()
+        self.assertLess(lower["斜截面"][0]["m"],lower["计算系数"]["m_cap"])
+        self.loads[6] = "556.25"
+        higher = self.calculate()
+        self.assertGreater(higher["抗剪设计"]["uchange"],lower["抗剪设计"]["uchange"])
+        self.assertGreater(len(higher["箍筋站位"]),len(lower["箍筋站位"]))
+        self.assertGreater(higher["数量"]["总kg"],lower["数量"]["总kg"])
+
+    def test_optional_and_out_of_range_positions(self):
+        for first in (None, 1000000):
+            with self.subTest(first=first):
+                self.execute("-c", "import design; design.layout.lower_targets="
+                             f"({first},None,None,None); design.layout.aux_upper=None; "
+                             "import beam; beam.save()")
+                self.execute("verify.py","--numbers")
+                db=json.loads(self.data.read_text(encoding="utf-8"))
+                for row in db["弯点范围"]:
+                    self.assertLessEqual(row["lower"],row["station"])
+                    self.assertLessEqual(row["station"],row["upper"])
+                self.assertTrue(db["自动验算"]["nominal"]["ok"])
+
+    def test_tampered_or_stale_numbers(self):
+        result = self.calculate()
+        result["钢筋"][0]["kg"] += 1
+        self.data.write_text(json.dumps(result,ensure_ascii=False),encoding="utf-8")
+        self.execute("verify.py","--numbers",expect_error="计算程序或结果已变化")
+        self.calculate()
+        self.source["person"]["姓名"] += "甲"
+        self.write_input()
+        self.execute("verify.py","--numbers",expect_error="题设快照已变化")
+
+    def test_invalid_design_preserves_results(self):
+        self.calculate()
+        before = self.data.read_bytes()
+        self.loads[2] = str(float(self.loads[2])*10)
+        self.write_input()
+        self.execute("beam.py",expect_error="没有兼顾")
+        self.assertEqual(before,self.data.read_bytes())
+
+    def test_publish_rollback(self):
+        target = self.src.parent
+        stage = self.root/"temporary"
+        stage.mkdir()
+        archive = self.root/"old.zip"
+        package = self.root/"new.zip"
+        archive.write_bytes(b"original package")
+        package.write_bytes(b"new package")
+        (target/"one").write_bytes(b"original document")
+        files = {name:stage/name for name in ("one","two")}
+        for file in files.values():
+            file.write_bytes(b"new document")
+        with patch.object(rebuild,"release_files",return_value=files), \
+             patch.object(rebuild,"check_archive",side_effect=ValueError("模拟发布后核对失败")), \
+             self.assertRaisesRegex(ValueError,"模拟发布"):
+            rebuild.publish(stage,package,target,archive)
+        self.assertEqual(archive.read_bytes(),b"original package")
+        self.assertEqual((target/"one").read_bytes(),b"original document")
+        self.assertFalse((target/"two").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,7 +5,7 @@ python3 verify.py            增验 PDF 与 DXF 实体（需 PyMuPDF、ezdxf）
 """
 from collections import Counter
 from itertools import groupby
-from math import dist, hypot, isclose, pi, radians, sqrt
+from math import ceil, floor, dist, hypot, isclose, pi, radians, sqrt
 from types import SimpleNamespace
 import argparse
 from pathlib import Path
@@ -80,6 +80,74 @@ def capacity(k,F=mat.fcd,B=effective):
     x=mat.fs*As(k)/(F*B)
     return F*B*x*(height(k)-x/2)*1e-6
 
+def automation():
+    """独立核对选筋、构造坐标、放样选择、自动判定和正文使用的控制值。"""
+    import operator
+    ops = {">":operator.gt, ">=":operator.ge, "<":operator.lt, "<=":operator.le}
+    checks = db['自动验算']
+    for key, test in checks.items():
+        check(test['ok'] is True and ops[test['op']](test['value'],test['limit']), '判定不符 '+key)
+    plan = SimpleNamespace(**db['布置选择'])
+    ctrl = db['控制值']
+    trial = db['初选']
+    cover = db['题设与组合']['cover_min']
+    h0 = depth - (cover+cfg.dt+.07*depth)
+    x = zero(lambda y:mat.fcd*effective*y*(h0-y/2)-Mu0*1e6,0,hf0)
+    eq(trial['x'],x);eq(trial['As'],Mu0*1e6/(mat.fs*(h0-x/2)))
+    eq(trial['limit'],mat.fcd*effective*hf0*(h0-hf0/2)*1e-6)
+    work = cover + plan.allowance
+    valid = []
+    for row in db['试配']:
+        od, dia, k = row['od'],row['d'],row['k']
+        axis = ceil(work+cfg.dt+od/2)
+        qty = 2*k
+        area = qty*pi*(dia/2)**2
+        h0 = depth - sum(axis+j*od for j in range(k))/k
+        ratio = max(.01,min(.1,area/(2*web*(depth-h0))))
+        width = (Mf+.5*Mq)*1e6*(axis-od/2+1.3*dia)/(.87*h0*area*mat.Es*(.36+1.7*ratio))
+        stress_area = mat.fs*area
+        mu = stress_area*(h0-stress_area/(2*mat.fcd*effective))*1e-6
+        gap = web-2*(work+cfg.dw+cfg.dt+od)
+        for key,val in [('bars',qty),('As',area),('a',axis),('h0',h0),('Mu',mu),('w',width),('gap',gap)]:
+            eq(row[key],val,'试配 '+key)
+        nominal = width*(axis+.8*dia)/(axis-od/2+1.3*dia)
+        eq(row['nom'],nominal,'试配公称直径裂缝')
+        ok = mu>=Mu0 and max(width,nominal)<=.20 and gap>=max(40,1.25*dia)
+        check(row['ok']==ok,'试配可行性')
+        if ok and k==plan.support_layers+len(plan.lower_targets):
+            valid.append(row)
+    chosen=db['选筋']['chosen']
+    check(valid and chosen==min(valid,key=lambda r:r['As']),'试配未选中可行方案中面积最小的一组')
+    check((chosen['d'],chosen['od'],chosen['a'],chosen['k'])==(cfg.d,cfg.do,cfg.a1,len(cfg.rise)),'选筋未同步至布置')
+    eq(cfg.side_z,web/2-work-cfg.dw/2)
+    eq(cfg.z,web/2-work-cfg.dw-cfg.dt/2-cfg.stR)
+    eq(cfg.wing_top,ceil(work+cfg.od10/2))
+    eq(cfg.wing_long,ceil((cfg.wing_top+(cfg.od10+cfg.od8)/2)*10)/10)
+    eq(cfg.extra_len,sv.uchange+projection-cfg.first+plan.end_extension)
+    eq(cfg.wing_first,(length0-(len(cfg.wing_stations)-1)*cfg.wing_pitch)/2)
+    for item in db['弯点范围']:
+        bar=next(b for b in db['弯筋'] if b['id']==item['id'])
+        at=bar['low'] if bar['layer'] else bar['up']
+        step=plan.setout_step
+        choices=range(ceil(item['lower']/step),floor(item['upper']/step)+1)
+        eq(item['station'],at)
+        target=item['target'] if item['target'] is not None else (item['lower']+item['upper'])/2
+        eq(abs(at-target),min(abs(j*step-target) for j in choices))
+        if bar['layer']:
+            check(at<=item['crack_limit'],'弯点超过裂缝控制位置')
+        check(item['lower']<=at<=item['upper'] and isclose(at/step,round(at/step)),'弯点放样范围')
+    for key,field in [('crack','w'),('nominal','nom')]:
+        peak=max(db['裂缝'],key=lambda r:r[field])
+        check(ctrl[key]==peak,'裂缝控制截面')
+        eq(checks[key]['value'],peak[field])
+    check(ctrl['weakest']==min(db['弯点检查'],key=lambda r:r['reserve']),'抗弯控制截面')
+    eq(checks['reserve']['value'],ctrl['weakest']['reserve'])
+    eq(checks['overlap']['value'],min(r['overlap'] for r in db['剪力分配'][1:]))
+    eq(checks['flex']['value'],capacity(chosen['k']));eq(checks['flex']['limit'],Mu0)
+    eq(checks['deflection']['value'],db['挠度']['wq'])
+    results.append(f"自动计算  {len(db['试配'])} 组试配、{len(db['弯点范围'])} 个弯点、{len(checks)} 项数值判定及控制截面")
+
+
 def resistance():
     p=db['题设与组合']
     for key,v in zip(('Md','Ms','Ml','V0','Vc','G','Qp','Qi','Q','cover','nominal'),
@@ -129,6 +197,12 @@ def shear():
     cs=sorted([(depth/2,'h/2'),(sv.uchange,'变箍')]+[(r['low'],r['id']) for r in bds])
     eq(sv.Vprime,V(depth/2));eq(sv.Vcs0,V(depth/2)*sv.xi)
     eq(sv.Vchange,V(sv.uchange));eq(sv.rho,atie/(web*sv.sv2))
+    eq(V(sv.usplit),sv.Vcs0);eq(V(sv.ucon),sv.Vlim)
+    pct=min(2.5,100*As(2)/(web*height(2)))
+    svmax=.2*(1.1*height(2)/1000/sv.Vcs0)**2*(2+.6*pct)*sqrt(mat.fcu)*atie*mat.fv*web
+    eq(sv.svmax,svmax)
+    eq(sv.spacing_limit,min(svmax,depth/2,400,atie/(web*.0014)))
+    check(0<sv.sv1<sv.sv2<=sv.spacing_limit and sv.uchange>=depth,'配箍分区及间距')
     check([r['id'] for r in bds]==['N7','N3','N4','N5','N8','N6'],'斜筋顺序')
     for i,(r,ss) in enumerate(zip(bds,db['剪力分配'])):
         if i:
@@ -149,6 +223,8 @@ def shear():
         kt=2+sum(t>=v for v in change)
         kb=2+sum(a>v for v in change)
         eq(r['h0'],height(kt))
+        eq(r['m'],1000*M(t)/V(t)/height(kt))
+        eq(r['m_used'],min(3,r['m']))
         eq(t-a,.6*min(1000*M(t)/V(t),3*height(kt)))
         eq(r['M'],M(t));eq(r['V'],V(t))
         p=min(2.5,100*As(kb)/(web*height(kb)))
@@ -182,6 +258,7 @@ def service():
     eq(geo.A,area);eq(lift.qk,w);eq(lift.R,react);eq(lift.Vt,react-w*over)
     pos=db['起吊正弯矩']; neg=db['起吊负弯矩']
     peakstress=0
+    arms=[]
     for k,r in enumerate(pos+[neg],2):
         if r is neg:
             ht=depth-cfg.top
@@ -193,6 +270,7 @@ def service():
             x,I=transformed(effective,hf0,As(k),ht)
             ytip=bottom
             z=(r['t']+projection)/1000
+        arms.append(ht-x/3)
         Mt=react*(z-over)-w*z*z/2
         eq(r['M'],Mt);eq(r['x'],x);eq(r['I'],I)
         eq(r['sc'],abs(Mt)*1e6*x/I)
@@ -201,9 +279,12 @@ def service():
         peakstress=max(peakstress,r['sb'])
         check(r['sc']<.8*mat.fck and r['sb']<.75*mat.fsk,'短暂状态应力')
     tau=db['起吊主拉']
-    eq(tau['tau'],(react-w*over)*1000/(web*(height(6)-pos[-1]['x']/3)))
+    eq(tau['zmin'],min(arms))
+    eq(tau['tau'],(react-w*over)*1000/(web*min(arms)))
     eq(tau['taus'],atie*.75*mat.fvk/(web*sv.sv2))
-    check(tau['tau']<min(tau['taus'],mat.ftk),'中性轴处主拉应力')
+    trigger=tau['tau']>.25*mat.ftk
+    check(db['控制值']['tie_check']==trigger==('tie_stress' in db['自动验算']),'起吊箍筋触发条件')
+    check(tau['tau']<mat.ftk and (not trigger or tau['tau']<=tau['taus']),'中性轴处主拉应力')
     results.append(f'吊装  积分求开裂截面，6 个控制点。底层钢筋最大 {peakstress:.2f} MPa，吊点 N9 拉应力 {neg["ss"]:.4f} MPa')
 
     def cracks(k,u,delta,c):
@@ -214,9 +295,10 @@ def service():
                 *(c+1.3*cfg.d)/(.36+1.7*max(.01,min(.1,rho))))
     for k,r in enumerate(db['裂缝'],2):
         eq(r['ms'],M(r['u'],Mf));eq(r['Ate'],2*web*(depth-height(k)))
+        eq(r['rho'],As(k)/r['Ate']);eq(r['rho_used'],max(.01,min(.1,r['rho'])))
         for cover,key in zip(covers,('w','nom')):
             eq(r[key],cracks(k,r["u"],0,cover))
-            check(r[key]<.2,'题设裂缝')
+            check(r[key]<=.2,'题设裂缝')
     # 全截面和开裂截面按深度积分。挠度用跨中施加单位力后的虚功积分，
     # 不调用主算的等效均布荷载挠度公式。
     for r in [db['挠度']]+db['对照']:
@@ -232,24 +314,35 @@ def service():
         S=concrete(flange,hf,y,lambda z:y-z)
         x,Icr=transformed(flange,hf,As(6),height(6),E)
         Mcr=2*ft*S/1e6
-        rr=(Mcr/(Mf+deltam))**2
+        rr=min(1.,(Mcr/(Mf+deltam))**2)
         invB=rr/(.95*E*I0)+(1-rr)/(E*Icr)
         disp=lambda peak:2*eta*integrate(lambda x:M(x,peak)*1e6*x/2*invB,0,half)
         dq=disp(Mf-base);dG=disp(base+deltam)
-        eq(r['wq'],dq);eq(r['cam'],dG+.5*dq)
+        need=dq+dG>span/1600
+        eq(r['wq'],dq);eq(r['cam'],dG+.5*dq if need else 0.)
         if basic:
             for key,val in [('y',y),('x',x),('I0',I0),('I',Icr),('Mcr',Mcr),
                             ('S0',S),('B',1/invB),('wl',dq+dG),('wg',dG)]:
                 eq(r[key],val,key)
-            check(dq<span/600 and dq+dG>span/1600,'挠度或预拱度')
+            eq(r['r'],rr);eq(r['limit'],span/600);eq(r['threshold'],span/1600)
+            eq(r['adopt'],round(r['cam'],1));eq(r['quarter'],round(.75*r['adopt'],1))
+            check(dq<=span/600 and need==r['need'] and r['cracked']==(Mf>Mcr),'挠度或预拱度')
             results.append(f'正常使用  5 段裂缝、虚功积分核挠度。活载 {dq:.3f} mm，计算预拱度 {r["cam"]:.3f} mm')
         else:
-            eq(r['M'],1.1*(Mu0+1.2*deltam));eq(r['Mu'],capacity(6,18.4,web+12*hf))
+            width=min(flange,web+12*hf,span/3)
+            eq(r['M'],1.1*(Mu0+1.2*deltam));eq(r['Mu'],capacity(6,18.4,width))
+            reserve=[capacity(i,18.4,width)-M(u,r['M']) for i,u in
+                     enumerate([v['tang'] for v in main]+[half],start=2)]
+            eq(r['minFlex'],min(reserve))
+            for point,key in [(0,'Va'),(depth/2,'V'),(sv.uchange,'Vb')]:
+                eq(r[key],1.1*(V(point)+1.2*dg*(half-point)/1000))
+            for key,ratio in [('Ra',sv.dense),('Rb',sv.Vfloor)]:
+                eq(r[key],ratio*(40/mat.fcu)**.25)
             eq(r['Vcon'],length0/1000*concrete(flange,hf,depth,lambda z:1)*1e-6)
             for cc,key in zip(covers,('w','wn')):
                 eq(r[key],max(cracks(ck['k'],ck['u'],deltam,cc) for ck in db['裂缝']))
-    check(db['对照'][1]['wn']>.2,'对照工况裂缝超限应单列')
-    results.append('对照  两组增量工况均复现，单独保存，不计入主算')
+    above=sum(max(r['w'],r['wn'])>.2 for r in db['对照'])
+    results.append(f"对照  复算 {len(db['对照'])} 组增量工况，裂缝超限 {above} 组，单独保存，不计入主算")
 
 
 def quantities():
@@ -259,7 +352,8 @@ def quantities():
     n1=round((sv.uchange+projection-cfg.first)/sv.sv1)
     n2=round((half-sv.uchange)/sv.sv2)
     eq(sv.n1,n1);eq(sv.n2,n2)
-    wing=list(range(cfg.wing_first,length0,cfg.wing_pitch))
+    wing=[cfg.wing_first+j*cfg.wing_pitch for j in range(1+round((length0-2*cfg.wing_first)/cfg.wing_pitch))]
+    eq(wing[0]+wing[-1],length0)
     check(cfg.wing_stations==wing,'翼板横筋站位')
     count=[2]*6+[4,4,2,2*(n1+n2)+1,2*len(waist['N11']),len(wing),2*len(cfg.wing_z),4*len(waist['N14'])]
     ds=[cfg.d]*6+[cfg.dh,cfg.dh,cfg.d9,cfg.dt,cfg.dw,cfg.d12,cfg.d13,cfg.dw]
@@ -410,13 +504,14 @@ def documents():
             x0=round(30-projection/geo.xscale,3)
             check((x0,30,x0,round(30+depth/geo.xscale,3)) in lines,'M-01 梁高')
             origin_x,origin_y=30,120
-            mline=next(o for o in objects if len(o['items'])==int(half/10))
+            mline=next(o for o in objects if len(o['items'])==ceil(half/10))
             rline=next(o for o in objects if len(o['items'])==10)
             # 对真正绘出的矢量折线反算全部顶点（相对原点与缩放量）。
             for j,item in enumerate(mline['items'],1):
                 check(item[0]=='l','包络折线')
-                eq(item[2].x*mm,origin_x+j*10/geo.xscale,ab=.001)
-                eq(item[2].y*mm,origin_y+M(j*10)/geo.mscale,ab=.001)
+                u=min(j*10,half)
+                eq(item[2].x*mm,origin_x+u/geo.xscale,ab=.001)
+                eq(item[2].y*mm,origin_y+M(u)/geo.mscale,ab=.001)
             pts=[(0,capacity(2))]
             for k,bar in enumerate([v for v in db['弯筋'] if v['layer']],3):
                 pts.extend([(bar['cross'],capacity(k-1)),(bar['low'],capacity(k))])
@@ -427,7 +522,8 @@ def documents():
         doc.close()
     cover=db['保护层与净距']
     df=db['挠度']
-    cr=db['裂缝'][-1]
+    cr=db['控制值']['crack']
+    nominal=db['控制值']['nominal']
     amount=db['数量']
     def contains(text,values,where):
         text=''.join(text.split())
@@ -443,15 +539,15 @@ def documents():
         10:[*fmt(db['初选']['As'],As(6)),f"{cover['tie_gap']:.1f}",f'{cfg.z-cfg.do/2:.1f}',int(effective)],
         11:[*fmt(capacity(6),cover['waist'],cover['waist_end']),f"{cover['net']:.1f}"],
         12:[*fmt(sv.Vmax,sv.Vcs0,sv.svmax),len(db['箍筋站位'])],
-        13:[f"{r['low']:.1f}" for r in db['弯筋']],
+        13:[f"{r['low']:.1f}" for r in db['弯筋']]+[f"{db['自动验算']['overlap']['value']:.1f}"],
         14:fmt(Mu0,*[capacity(k) for k in range(2,7)]),
         15:fmt(*[r['reserve'] for r in db['弯点检查']]),
         16:fmt(sv.Vfloor,sv.dense,*[r['Vu'] for r in db['斜截面']]),
         17:[f'{lift.qk:.4f}',f'{lift.Mpos:.3f}',f'{lift.Vt:.3f}'],
-        18:[*fmt(db['起吊正弯矩'][-1]['sb']),f"{db['起吊负弯矩']['ss']:.4f}",f'{lift.tau:.3f}',f'{lift.taus:.3f}'],
-        19:[f"{cr['w']:.5f}",f"{cr['nom']:.5f}"],
+        18:[*fmt(db['起吊正弯矩'][-1]['sb']),f"{db['起吊负弯矩']['ss']:.4f}",f'{lift.tau:.3f}']+([f'{lift.taus:.3f}'] if db['控制值']['tie_check'] else []),
+        19:[f"{cr['w']:.5f}",f"{nominal['nom']:.5f}","跨中控制" if db['控制值']['crack_at_mid'] else "最大值位于" ],
         20:fmt(df['Mcr'],df['y'],df['x']),
-        21:[f"{df['wq']:.3f}",f"{df['cam']:.3f}",df['adopt'],df['quarter']],
+        21:[f"{df['wq']:.3f}"]+([f"{df['cam']:.3f}",df['adopt'],df['quarter']] if df['need'] else ['无需设预拱度']),
         22:[*fmt(amount['总kg'],*amount['分级质量kg'].values()),f"{amount['混凝土m3']:.5f}"],
         23:[f"{cr['w']:.5f}",'8.2','8.3',info['grade'],info['concrete']]
     }.items():
@@ -472,13 +568,14 @@ def documents():
                          info['className'],info['teacher'],info['grade'],info['concrete']],'S-01')
     results.append(f'PDF  {len(read)} 份共 {sum(map(len,read.values()))} 页，身份、幅面、目录、书签、各页关键值和钢筋表一致')
     results.append(f'M-01  图幅与网格均为 500 × 350 mm，逐格 1 mm。校准尺 100 mm，半跨 {half/geo.xscale:g} mm，梁高 {depth/geo.xscale:g} mm')
-    results.append(f'M-01  逐点检查纸面弯矩包络 {int(half/10)} 段和抵抗弯矩 10 段，坐标误差小于 0.001 mm')
+    results.append(f'M-01  逐点检查纸面弯矩包络 {ceil(half/10)} 段和抵抗弯矩 10 段，坐标误差小于 0.001 mm')
 
 def main_check():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--numbers",action="store_true",help="只复核数值，使用标准库")
     parser.add_argument("--zip",type=Path,help="额外核对指定压缩包与当前成果目录")
     args=parser.parse_args()
+    automation()
     resistance()
     shear()
     service()

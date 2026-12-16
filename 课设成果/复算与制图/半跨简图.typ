@@ -36,7 +36,7 @@
     }
     tag(X(r.up) - 2.3mm,0mm,r.id,col:if r.layer>0 {ink}else{accent},size:8.2pt)
   }
-  seg(X(prev),Y(levels.at("6").Mu),X(geo.H),Y(levels.at("6").Mu),pen:resist)
+  seg(X(prev),Y(middle.Mu),X(geo.H),Y(middle.Mu),pen:resist)
   seg(X(0),Y(0),X(geo.H),Y(0))
   tag(6mm,27mm,"支座")
   tag(128mm,27mm,"跨中")
@@ -59,6 +59,6 @@
   tag(104mm,41.4mm,"弯矩包络",col:accent)
   seg(91mm,49mm,101mm,49mm,pen:resist)
   tag(104mm,47.4mm,"抵抗弯矩",col:ink)
-  tag(108mm,7.2mm,steel-spec(2*middle.k),col:ink)
+  tag(108mm,7.2mm,steel-spec(pick.chosen.bars),col:ink)
  }
 ]
