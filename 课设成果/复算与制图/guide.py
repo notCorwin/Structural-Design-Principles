@@ -1,294 +1,187 @@
-"""由同一份题设、计算结果和实际排版页码生成使用说明和核查记录，避免手录脱节。"""
+"""根据定稿的目录、实际计算值和图号生成打印说明与核查记录。"""
+
 import re
-from pathlib import Path
-from types import SimpleNamespace
+from hashlib import sha256
 
-from project import (BOOK, CAD, DATA, MOMENT, PLAN, SCORE, TASK, SLIDES, SNAPSHOT, LAUNCH,
-                     MOMENT_SIZE, PLAN_SIZE, ROOT, release_files, signature)
+from project import (
+    BLANK,
+    BOOK,
+    CAD,
+    DATA,
+    DETAIL,
+    LAUNCH,
+    MOMENT,
+    PAPER,
+    PLAN,
+    PLOT,
+    ROOT,
+    SCORE,
+    SNAPSHOT,
+    release_files,
+)
 
 
-def book_sections(toc):
-    """按书签层级给出各节的起点和下一同级或上级标题的索引，父节包含所有子节。"""
-    headings = [(level, title, pg) for level, title, pg in toc if title and title[0].isdigit()]
-    sections = []
-    for i, (level, title, pg) in enumerate(headings):
-        stop = next((j for j in range(i + 1, len(headings)) if headings[j][0] <= level), len(headings))
-        sections.append((title.split(maxsplit=1)[0], title, pg, stop))
-    return sections
+def pages(book):
+    import pymupdf
+
+    with pymupdf.open(book) as doc:
+        chapters = [
+            (re.sub(r"^\d+\s+", "", name), start) for level, name, start in doc.get_toc() if level == 1
+        ]
+        return len(doc), chapters
 
 
-def book_layout(book_pdf=None):
-    """直接读取已编译的 02 设计计算书 PDF 书签与页码，避免任何硬编码页数。"""
-    path = Path(book_pdf) if book_pdf is not None else ROOT.parent / BOOK
-    if not path.is_file():
-        return None
-    try:
-        import pymupdf as fitz
-    except ImportError:
-        import fitz
-    doc = fitz.open(path)
-    try:
-        total = len(doc)
-        toc = doc.get_toc()
-        pages_text = [pg.get_text() for pg in doc]
-    finally:
-        doc.close()
+def guide(data, book):
+    total, _ = pages(book)
+    info = data["项目"]
+    a = data["A"]
+    g = data["g"]
+    loads = a["p"]
+    t = g["steel"]
+    f = a["f"]
+    bottom = f["sec"][-1]
+    s = a["s"]
+    w = a["w"]
+    c = a["c"]
+    folder = ROOT.name
+    return f"""# {info["title"]}
 
-    body_entries = book_sections(toc)
-    body_p = body_entries[0][2]
-    body_count = total - body_p + 1
+{info["name"]}　{info["student"]}　{info["department"]}　{info["className"]}
 
-    # 若下一节位于该页首行，上一节止于前一页。
-    spans = {}
-    for key, _, start_p, stop in body_entries:
-        if stop < len(body_entries):
-            _, next_title, next_p, _ = body_entries[stop]
-            if next_p == start_p:
-                end_p = start_p
-            else:
-                lines = [ln.strip() for ln in pages_text[next_p - 1].splitlines() if ln.strip()]
-                first_content = lines[2] if len(lines) > 2 else ""
-                compact_next = "".join(next_title.split())
-                end_p = next_p - 1 if "".join(first_content.split()).startswith(compact_next) else next_p
-        else:
-            end_p = total
-        spans[key] = (start_p, end_p)
+**第 2 组原题**　设计安全等级二级，C35，HRB400 主筋，HPB300 箍筋，设计使用年限 100 年，Ⅱ类环境。全部成果采用同一组数据。
 
-    def pdf_span(first, last=None):
-        a = spans[first][0]
-        b = spans[last or first][1]
-        return a, b
+## 装订与提交
 
-    def footer(first, last=None):
-        a, b = pdf_span(first, last)
-        fa, fb = a - body_p + 1, b - body_p + 1
-        return f"{fa:02d}" if fa == fb else f"{fa:02d}～{fb:02d}"
+| 文件 | 图幅 | 使用方法 |
+| --- | --- | --- |
+| [01 课程设计评分表](<{SCORE}>) | A4，1 页 | 姓名、学号、设计题目和参数已填。评分、评语、教师签名和日期留空。 |
+| [02 设计计算书](<{BOOK}>) | A4，{total} 页 | 供复算和编写手写本使用。按指导书顺序放置目录、任务书、指导书、计算正文、总结和参考文献。 |
+| [03 弯矩包络图与抵抗弯矩图](<{MOMENT}>) | 4 开，500 × 350 mm | M-01。上图弯筋，下图弯矩，横坐标共用。按课件要求在米格纸上绘制，手工作图用铅笔。 |
+| [04 主梁配筋图](<{PLAN}>) | A3，420 × 297 mm | S-01 是任务书要求的一张主图，模板、纵剖面、三个横断面、钢筋大样、明细和说明均在同一张内。 |
+| [04 可编辑 CAD](<{CAD}>) | DXF R2013，mm | 打开后选 S-01 A3 或 S-02 A3 布局。模型空间另有 1∶1 立面、断面、主筋大样和三维放样轴线。 |
+| [05 梁端及骨架放样详图](<{DETAIL}>) | A3，420 × 297 mm | S-02 是补充图，供核对 N3 横锚、箍筋弯钩、同心端弯、焊位、试拼范围及定位坐标。 |
 
-    def pdf_range(first, last=None):
-        a, b = pdf_span(first, last)
-        return f"第 {a} 页" if a == b else f"第 {a}～{b} 页"
+**计算书须本人复算后手写，草图用铅笔。** 电子排版稿不能代替独立完成、课堂交流和手写要求。前置资料按课程文件整理重排。封面和目录为 PDF 第 1～2 页，任务书和指导书为第 3～7 页，计算正文从 [PDF 第 8 页](<{BOOK}#page=8>) 开始。页脚从任务书起编为 01，手写定稿后按实际页码重编目录。
 
-    return SimpleNamespace(
-        total=total, body=body_p, body_count=body_count,
-        s82=spans["8.2"][0], spans=spans,
-        pdf_span=pdf_span, footer=footer, pdf_range=pdf_range,
+## 手绘辅助
+
+- [空白课程设计用纸](<{PAPER}>) 按课件版式绘制，A4 左侧留装订边，右侧留教师批阅栏，可按需多印。学校发有专用纸时，正式成册使用所发纸张。
+- [四开空白米格纸](<{BLANK}>) 只有毫米网格和边尺。可使用同尺寸的现成米格纸。
+- [米格图手绘定位表](<{PLOT}>) 按纸面坐标列出弯起点、22 个包络点、5 级水平抗力和 3 个交点。先独立复算再核对，定位表不装订入计算书。
+
+## 控制结果速查
+
+| 核对项 | 一片内主梁 | PDF 页码 |
+| --- | --- | --- |
+| 标准跨径、预制长、计算跨径 | 20.00、19.96、19.60 m。翼端 80，根部 160，梁高 1500，腹板 200 mm | [3～4](<{BOOK}#page=3>) |
+| 基本、频遇、准永久弯矩 | {loads["Md"]:.4f}、{loads["Ms"]:.2f}、{loads["Ml"]:.2f} kN·m | [9～10](<{BOOK}#page=9>) |
+| 纵筋与抗力 | 跨中自底向上每排 2 根，直径 32、28、22、32、32、32 mm。面积 {bottom["As"]:.2f} mm²，等厚法抗力 {bottom["Mu"]:.2f} kN·m | [11～13](<{BOOK}#page=11>) |
+| 箍筋及弯起 | {len(g["ties"])} 道双肢 φ8。加密段 80，一般段 125 mm。N1、N2 通长，N3～N6 成对弯起 | [14～17](<{BOOK}#page=14>) |
+| 斜截面 | 共 {len(s["checks"])} 处起点，题给剪力下仅计箍筋与混凝土的分区最小余量 {s["strong"]:.2f} kN，抗弯下界余量 {a["j"]["margin"]:.2f} kN·m | [18～24](<{BOOK}#page=18>) |
+| 放样与连接 | 端部水平外伸 180 mm。N3 向两翼横锚，N1 和 N2 同心上弯。焊缝长度按相邻大径控制 | [25～29](<{BOOK}#page=25>) |
+| 施工阶段 | 起吊跨中弯矩 {c["mp"]:.2f} kN·m，混凝土最大压应力 {c["sc"]:.3f} MPa，最下排最大拉应力 {c["sb"]:.2f} MPa | [30～33](<{BOOK}#page=30>) |
+| 裂缝 | 跨中 {f["widths"][-1]["w"]:.6f} mm，按Ⅱ-C 限值 0.20 mm 核对 | [34～35](<{BOOK}#page=34>) |
+| 挠度与预拱 | 可变作用长期挠度 {w["wq"]:.2f} mm，限值 {w["limit"]:.2f} mm。预拱向上，跨中 {w["adopt"]:.1f}，四分点 {w["quarter"]:.1f} mm | [36～38](<{BOOK}#page=36>) |
+| 翼板网与试插 | 任一完整米带内 N11 至少 {a["det"]["deck"]["count"]} 根、N12 至少 {a["det"]["deck"]["distCount"]} 根。计入焊位外包的两片间净宽为 {a["spatial"]["probe"]["width"]:.1f} mm | [39～40](<{BOOK}#page=39>) |
+| 混凝土及钢筋 | {loads["vol"]:.5f} m³。HRB400 为 {t["by"]["HRB400"]:.2f} kg，HPB300 为 {t["by"]["HPB300"]:.2f} kg，合计 {t["total"]:.2f} kg | [41～42](<{BOOK}#page=41>) |
+
+## 打印和放样
+
+- 选择实际大小 100%，关闭“适合纸张”。评分表、计算书和手绘辅助中的两张 A4 用纵向，四开图与 A3 图用横向。打印机有硬边距时用大一号纸居中按原尺寸印出后裁切。米格图一小格 1 mm，一大格 10 mm。用右下校尺量 100 mm，纵向再量 10 大格复核。
+- 米格图以左上方纸边为零，左支座中心横坐标 30 mm，梁顶纵坐标 29 mm，弯矩零线距纸顶 116 mm。纸面横坐标为 30 + u/25，弯矩纵坐标为 116 + M/20，正弯矩向下。支座到跨中 392 mm，梁高 60 mm。先画 C、B 投影折线，再用 T 点复核水平段抗力。另一半镜像。
+- A3 图纸按纸空间 1∶1 打印，左侧装订边 30 mm，其他三边各 10 mm。沿图框中心线量取，宽 380 mm，高 277 mm。右下图标 100 × 35 mm。设计、校核和指导签字栏均留空，按实际要求填写。
+- S-01 中 1∶50 左半梁长 199.6 mm，高 30 mm。1∶25 纵向配筋图只在 u = 4450～9550 间断开，跨断口尺寸读标注值。近侧 N3 横向朝向读图者，用实心点表示，远侧背向用叉号。S-02 俯视图中的椭圆弧是空间圆弧的投影，按相邻真形图和坐标放样。
+- N8 箍筋从梁的左端往右编号。第 1、3、…、183 道将正 z 侧钩向跨中偏转 18°，第 2、4、…、182 道将负 z 侧钩向跨中偏转 18°，另一侧钩均在原横断面内。跨中第 92 道沿 u 增大方向。S-02 画出奇数道形状，偶数道左右互换，展开长相同。
+- CAD 图纸中的 CHINESE 文字样式对应仿宋，DIGITS 对应 Arial。缺字时将前者映射到本机仿宋 TrueType 字体，后者映射到 Arial。出图选黑白并使用对象线宽。直接打印建议用已嵌入字体的 PDF。
+- DXF 的 3D-N01～3D-N13 是 {sum(r["num"] for r in t["rows"])} 根独立钢筋轴线。X = u，Y = 5600 + z，Z = 1500 − y。左端面 u = −180，两支座为 0、19600。由顶向下量 y，横桥向从腹板中心量 z。三维圆弧按不大于 2.5° 分段，编号、索引、几何外径、精确展开长写入 TBEAM 扩展数据。下料按表内圆弧展开长。
+- DXF 的 3D-WELD 图层标注 {g["seams"]["shortCount"]} 处短缝与 {g["seams"]["longCount"]} 处长缝。每条定位线为一处双面侧焊的接触位置。按 S-02 和 [计算书第 29 页](<{BOOK}#page=29>) 核对起点、间距和错开长度。TBEAM 扩展数据依次给出位置代号、钢筋对、施焊面数以及从接触线沿 u、y、z 各方向向两侧预留的尺寸。S 表示短缝，B 表示下弯处长缝，U 表示上弯处长缝。
+- [计算书第 40 页](<{BOOK}#page=40>) 和 S-02 列有试拼范围。纵缝至 N8 的最小名义净隙为 0.50 mm。预留尺寸只用于检查几何占位，焊脚尺寸及工艺须另作试焊检验。应核准外包径及工装偏差后试套箍筋。
+- 3D-PROBE 为试插量规轴线，默认关闭且不打印。打开后可查看腹板中线的 {len(a["spatial"]["probe"]["axes"])} 个候选位置。TBEAM 扩展数据依次为顺序号、量规直径和单侧预留控制值。轴线由梁顶至距梁底 50 mm。定位仅核对能否穿过钢筋及焊位，实际振点间距及端部补振须通过试验确定。
+
+## 设计范围
+
+[第 1 章](<{BOOK}#page=8>) 汇总原始参数和取值。计算假设为一级公路、工厂预制、Ⅱ-C 无盐冻融。采用全强度兜底起吊，吊点与支座中心重合。最外层保护层的几何控制值为 25 mm，两列主筋间净距为 42.2 mm，计入纵缝试拼外包后为 42.0 mm。讨论时可结合 S-02 说明 N3 在支座处如何转入翼板，以及如何安排端部焊位和箍钩。
+
+本套资料用于单片内主梁课程设计。横向连接、支座、局部轮载、加工试验和实际施工条件须专项设计及审查，不可直接用于工程。
+
+## 本机复算
+
+在 macOS 中双击 [一键复算.command](<{folder}/{LAUNCH}>)。程序在临时目录重新计算并出图，校验完成后更新正式文件和同名 ZIP。题设原件齐全时读取课程目录，单独解压后使用包内的 [题设快照](<{folder}/{SNAPSHOT}>)。仅为第 2 组原题设置，不能直接替换分组使用。
+
+在 [{folder}](<{folder}/>) 中，Python 3.10 及以上可运行以下命令。完整出图使用 Python 3.13、[依赖版本](<{folder}/requirements.txt>)、Typst 0.15.1、宋体、思源黑体和楷体。图纸默认从用户字体目录选择中文 TrueType 字体。A3 采用仿宋_GB2312，可用 BEAM_FANGSONG 指定可嵌入的仿宋 TTF。其余图形字体可用 BEAM_FONT 和 BEAM_BOLD 指定。使用 uv 时首次出图可能需下载依赖。查看和打印已有文件无需安装这些工具。
+
+| 命令 | 核查范围 |
+| --- | --- |
+| `python3 verify.py --numbers` | 标准库独立复算，交叉核对主要计算及数量 |
+| `python3 verify.py` | 再读 PDF、图框、目录、米格坐标、CAD 尺寸和每根放样轴线 |
+| `python3 -m unittest -v test_auto` | 检查误改题设、计算或出图数据时能否发现异常 |
+| `python3 rebuild.py --out 新目录 --zip 新文件.zip` | 另存一份完整成果，保留原目录 |
+| `python3 rebuild.py --update` | 重算、排版、校验并更新正式成果和 ZIP |
+"""
+
+
+def audit_record(data, src, book):
+    info, g, a = data["项目"], data["g"], data["A"]
+    total, chapters = pages(book)
+    rows = [
+        f"# 第 2 组原题核查记录\n\n{info['name']}　{info['student']}　{info['className']}\n",
+        "本记录针对同目录的 [课设成果](<课设成果/00 使用与打印说明.md>)。仅为课程模型的可追溯核对，不能用于施工审批。\n",
+        "## 参数与计算范围\n",
+        "本次使用第 2 组数据。二级、C35、HRB400、HPB300、100 年、Ⅱ类环境，翼缘端厚 80 mm。按单片内主梁和工厂预制条件计算，复核范围见各章。\n",
+    ]
+    rows.extend(
+        [
+            "\n## 可定位的正文与图纸\n",
+            f"计算书 {total} 页，首两页为封面及目录。目录与 PDF 书签逐项核对，表内均为 PDF 物理页码。\n",
+            "| 节次 | PDF 起页 | 页脚编号 |\n| --- | --- | --- |",
+        ]
+    )
+    for title, page in chapters:
+        if page < 3:
+            continue
+        rows.append(f"| {title} | [{page}](<课设成果/{BOOK}#page={page}>) | {page - 2:02d} |")
+    rows.extend(
+        [
+            f"""
+## 复核方法
+
+- 用任务书第 2 行和标准跨径 20 m 行回代。跨中三种弯矩为 {a["p"]["Md"]:.4f}、{a["p"]["Ms"]:.2f}、{a["p"]["Ml"]:.2f} kN·m。题给剪力已是设计值。材料与几何均不作变更。
+- 用多边形轮廓有向积分与牛顿法核对各层压区、开裂刚度、换算惯性矩及最下排应力。用下部区域求未开裂面积矩，与上部积分比较。
+- 抗剪核对 10 个起点，先找斜直段交点，再按剪压端正截面的实际切线角复算。斜截面抗弯分段极值与不超过 1 mm 步长的采样比较，另复核 4 组弧上交点、箍肢及力矩平衡。
+- 变刚度挠度按 5 个区间拆分，用含对数项的原函数核对复合辛普森积分。另核对全开裂近似及跨中、四分点放样值。
+- 按理论折线扣除弧区切线后复算 13 种净长。核对 {sum(r["num"] for r in g["steel"]["rows"])} 根 DXF 三维钢筋、层名、扩展数据、弦长和净空。另逐道核对 183 道箍筋的偏转侧、钩尾坐标和 200 条双面焊定位线。放样模型不包含焊脚、垫块、绑丝和实测肋偏差，须试拼验证。
+- 以双面焊接触线为中心，沿焊长逐一检查 200 处外包范围与非连接钢筋的距离。纵向 z、y 分别向两侧取 18、14，横锚 u、y 分别取 11、14 mm。扣除圆弧离散误差后，几何净隙下界 {a["spatial"]["weld"]["net"]:.4f} mm。实际公差、焊接强度及成形质量须另行验证。
+- 翼板网按整数毫米平移完整米带核对。采用左闭右开区间，任意起点上取整后根数不变。横筋和纵筋最少分别为 {a["det"]["deck"]["count"]}、{a["det"]["deck"]["distCount"]} 根。N11 与 N13 轴高相差 5.6 mm，纵向投影净距 {a["det"]["deck"]["supportGap"]:.1f} mm，三维净距 {a["spatial"]["pairs"]["N11-N13"][0]:.2f} mm。N11 至 N3 上弧的最近点在 u = {a["det"]["deck"]["arcFoot"]:.1f} mm，按公法线求得净距 {a["det"]["deck"]["arcGap"]:.2f} mm，另与三维放样比对。
+- 腹板中线试插量规直径 20 mm，单侧预留目标 2.5 mm。由 N8 含偏钩、N11、N13 的投影求空档，梁端 50 mm 内不设点。另在 1 mm 网格上逐段复核，再从三维图层 3D-PROBE 回读 {len(a["spatial"]["probe"]["axes"])} 条轴线，对钢筋及焊位外包逐一核对。单侧净隙下界 {a["spatial"]["probe"]["clear"]:.2f} mm。首末点距端面 124 mm。几何检查不能证明振动作用范围或端区密实度。
+- 按 GB 50162—92 核对 A3 图框 380 × 277 mm、图标 100 × 35 mm、签字区、线宽及图名下划线。比对两个 CAD 布局的图框、字高和原生尺寸。逐格核对 PDF 和 DXF 中的钢筋明细、弯折坐标、长缝位置及试拼表。核对四开图 501 条竖线、351 条横线、981 个包络点、折线及四处水平段下界。PDF 页面检查不代替打印后的实体尺寸复测。
+
+## 数值判据
+
+下表 {len(a["checks"])} 项均用程序未取整数值比较，涉及构造与节点的结果以正文假设为前提。表中只显示有限精度。
+
+| 项目 | 计算值 | 方向 | 判据 | 单位 | 核对 |
+| --- | ---: | :---: | ---: | --- | --- |"""
+        ]
     )
 
+    def fmt(x):
+        return "0" if abs(x) < 1e-10 else f"{x:.8g}"
 
-def guide(data, book_pdf=None):
-    p = SimpleNamespace(**data["项目"])
-    g = SimpleNamespace(**data["几何"])
-    m = SimpleNamespace(**data["题设与组合"])
-    bar = SimpleNamespace(**data["构造"])
-    sv = SimpleNamespace(**data["抗剪设计"])
-    lift = SimpleNamespace(**data["起吊主拉"])
-    levels = list(data["正截面"].values())
-    end, mid = levels[0], levels[-1]
-    coef = SimpleNamespace(**data["计算系数"])
-    checks = data["自动验算"]
-    strength = checks["reserve"]["value"]
-    columns = data["布置选择"]["columns"]
-    stress, neg = data["起吊正弯矩"][-1], data["起吊负弯矩"]
-    df, amount = data["挠度"], data["数量"]
-    mass = amount["分级质量kg"]
-    crack = checks["crack"]["value"]
-    nominal = checks["nominal"]["value"]
-    n3 = next(r for r in data["弯筋"] if r["id"] == "N3")
-    n7 = next(r for r in data["弯筋"] if r["id"] == "N7")
-    ctrl = data["控制值"]
-    location = "跨中" if ctrl["crack_at_mid"] else next(
-        r["id"] + " 下切点靠支座侧" for r in data["弯筋"] if r["layer"] and r["tang"] == ctrl["crack"]["u"])
-    width, height = MOMENT_SIZE
-    L = book_layout(book_pdf)
-    if L is None:
-        raise ValueError(f"未找到已编译的 {BOOK}，请先排版计算书再生成使用说明")
-    return f"""# {p.title}
-
-{p.name}　{p.student}　|　{p.course}　|　第 {p.group} 组
-
-**手写正文从 [计算书 PDF 第 {L.body} 页](<{BOOK}#page={L.body}>) 开始**，页脚为 01。封面和目录在第 1～2 页，正文 01～{L.body_count:02d} 紧随目录编排（不含前置任务书与指导书），目录按手写成册后的实际页码填写。
-
-## 文件与用法
-
-| 文件 | 图幅 | 用法 |
-| --- | --- | --- |
-| [01 课程设计评分表](<{SCORE}>) | A4 竖向，1 页 | 姓名、学号、题目和参数已填，评分和签名留空。 |
-| [02 设计计算书](<{BOOK}>) | A4 竖向，{L.total} 页 | 第 {L.body}～{L.total} 页为正文 01～{L.body_count:02d}，含总结和参考文献。自行复算并手写，草图用铅笔。 |
-| [03 弯矩包络图与抵抗弯矩图](<{MOMENT}>) | 4 开横向，{width} × {height} mm | M-01。按第 3.2～3.4 节在 4 开米格纸上用铅笔绘图。上方骨架和下方弯矩图共用里程。 |
-| [04 主梁配筋图](<{PLAN}>) | A3 横向，{PLAN_SIZE[0]} × {PLAN_SIZE[1]} mm | S-01。按 GB A3 图框（25/5/5/5）与工程黑白线宽绘制，主体按 1∶50 对正。N8 大样两端弯弧按 1∶10 放大，尺寸以标注为准。下缘详图为 1∶10。 |
-| [04 可编辑 CAD 图](<{CAD}>) | DXF R2013 | 默认打开 `S-01 A3` 打印布局（1∶1），含关联尺寸标注、原生 CENTER2/DASHED2 线型、标准图层且零 WIPEOUT；模型空间保留完整 1∶1 毫米可编辑图纸（`TBEAM_MM` 标注样式，`dimlfac=1.0`）。中文样式 CHINESE 使用 simhei.ttf。 |
-
-**打印按实际大小（100%），关闭“适应纸张”。** M-01 横向纸张与网格均为 {width} × {height} mm。小格 1 mm，大格 10 mm，横向 {width//10} 大格、纵向 {height//10} 大格。上边和左边的红色刻度从纸张左上角起算，单位为 mm。若打印机需要留白，请用更大的纸按 100% 居中打印，沿网格外缘裁切。
-
-先量 M-01 下方标尺的 0 至 100 刻度，再纵向量 10 个大格，两者都应为 100 mm。支座至跨中应为 {g.H/g.xscale:g} mm，梁高 {g.h/g.xscale:g} mm。S-01（1∶50）左半梁长应为 {g.L0/100:g} mm、梁高 {g.h/50:g} mm。若量测不符，先检查打印缩放。
-
-## 一片主梁核对表
-
-按个人分配的{p.grade}、{p.concrete}、{p.main}、{p.life} 年、{p.env}类环境计算。标准跨径 {g.standard} m，预制长 {g.L0/1000:.2f} m，计算跨径 {g.L/1000:.2f} m。班级按学号推定为{p.className} 班，指导教师按任务书填{p.teacher}。
-
-| 核对项 | 第 {p.group} 组计算值 | 正文页脚 |
-| --- | --- | --- |
-| 跨中基本、频遇、准永久弯矩 | {m.Md:.2f}、{m.Ms:.2f}、{m.Ml:.2f} kN·m | {L.footer("1")} |
-| 纵筋 | 跨中 {columns*mid['k']}Φ{bar.d:g}，支座 {columns*end['k']}Φ{bar.d:g}。N3～N6 各 2Φ{bar.d:g} 弯起，N9 为 2Φ{bar.d9:g} 架立筋 | {L.footer("2.1", "2.2")}、{L.footer("3.2")} |
-| 梁端定位 | 自支座中心向跨中量，N3 上端 {n3['start']:.2f} mm，上折点 {n3['up']:.1f} mm，梁轴交点 {n3['cross']:.1f} mm，下折点 {n3['low']:g} mm。N7 上直 {n7['legs']:g} mm（距端 {g.a+n7['start']:.2f} mm）。N7 与 N3、N1/N2、箍钩外径净余分别为 {checks['end_gap']['value']:.2f}、{checks['upturn']['value']:.2f}、{data['保护层与净距']['hook_n7']:.2f} mm | {L.footer("3.2", "3.4")} |
-| 抗弯 | 跨中 {mid['Mu']:.2f} kN·m。仅计完整水平主筋时，下切点最小余量 {strength:.2f} kN·m | {L.footer("3.3", "3.4")} |
-| 抗剪 | {p.tie} 双肢 φ{bar.dt:g}，端部 {sv.sv1:g} mm，一般区 {sv.sv2:g} mm，共 {len(data['箍筋站位'])} 道。每端 N7 为 2Φ{bar.d7:g}，N8 为 2Φ{bar.dh:g} | {L.footer("3.1", "3.2")}、{L.footer("3.5")} |
-| 起吊跨中 | 上缘压应力 {stress['sc']:.2f} MPa，最低排钢筋拉应力 {stress['sb']:.2f} MPa | {L.footer("4.1", "4.2")} |
-| 吊点负弯矩 | {neg['M']:.6f} kN·m（吊点距端 {lift.lift:g} mm，零点 {lift.zero:.2f} mm）。换算截面保守仅计 N9，梁底压应力 {neg['sc']:.4f} MPa，N9 拉应力 {neg['ss']:.4f} MPa，N13 同曲率估算 {neg['sb']:.4f} MPa | {L.footer("4.1", "4.2")} |
-| 最大裂缝宽度 | {location}控制，距支座 {ctrl['crack']['u']:.2f} mm。按外径、公称直径量取保护层时分别为 {crack:.5f} mm、{nominal:.5f} mm | {L.footer("5")} |
-| 挠度与上拱 | 活载长期挠度 {df['wq']:.2f} mm，限值 {df['limit']:.2f} mm。跨中上拱 {df['adopt']:.1f} mm，四分点 {df['quarter']:.1f} mm | {L.footer("6.1", "6.2")} |
-| 净量 | {p.main} 为 {mass[p.main]:.2f} kg，{p.tie} 为 {mass[p.tie]:.2f} kg，合计 {amount['总kg']:.2f} kg。{p.concrete} 为 {amount['混凝土m3']:.5f} m³ | {L.footer("7")} |
-
-**仅供本次课程设计。** 题设材料、耐久性、翼缘端厚、结构等级和适用跨径的差异见[第 8.2 节](<{BOOK}#page={L.s82}>)。两组补充对照仅保存在数值文件里。不能直接用于施工或吊装。
-
-起吊按两端各距梁端 {lift.lift:g} mm（支座中心线）、重度 {lift.gs:g} kN/m³、自重动力系数 {lift.dyn:g} 计算，假定起吊时达到设计强度；N3 上直段全程位于受压区，N7 上直段按受拉端 {coef.low_leg:g}d 构造。题设仅有弯剪包络，斜截面另按不计斜筋的抗剪下限复核。翼板按构造配筋。净量不计横隔梁、湿接缝、接头增量、损耗或临时设施。吊点局部承压冲切、吊具锚固、侧向稳定及异径侧焊工艺另核。
-
-## 一键复算
-
-在本机双击 [一键复算.command](<复算与制图/{LAUNCH}>)。程序会重新试配纵筋，确定弯点、箍距及道数，计算内力、抗力、应力、裂缝、挠度和材料量。当前题设共有 {len(checks)} 项数值判定，使用未舍入的计算值。整套 PDF、插图、DXF、说明和压缩包经核对后一起更新。若重算或校核失败，原有正式成果保留。
-
-- **题设**　课程目录中的 AGENTS.md 提供个人分配条件，《{TASK.removesuffix('.md')}》表 1、表 2 提供截面和荷载，《{SLIDES.removesuffix('.md')}》提供学校与学院名称。[project.py](<复算与制图/project.py>) 先按组号取荷载，再按跨径取截面。单独解压且原件均不在时，使用[{SNAPSHOT}](<复算与制图/{SNAPSHOT}>)。只缺一份时停止。
-- **设计选择**　[design.py](<复算与制图/design.py>) 集中保存材料参数、系数、候选钢筋、箍距和优先放样位置。[beam.py](<复算与制图/beam.py>) 在本题两列、两排通长筋及四排弯起筋的方案内求解。按抗弯、裂缝、搭叠及 N3 上端与 N7 的外径包络避让条件求弯点范围。优先沿用原放样位置，超出范围时自动调整，未指定位置时按可行区间中点取整，无解则停止。其他分组或骨架需另行设计。
-- **结果**　[{DATA}](<复算与制图/{DATA}>) 由程序生成，含试配、弯点范围、各项实算值及限值。改动题设后重新运行一键复算即可。请勿手改计算结果、图纸标注或汇总表。
-
-在[复算与制图](<复算与制图/>) 目录也可直接运行命令。
-
-| 命令 | 用途 |
-| --- | --- |
-| `python3 rebuild.py --update` | 重新计算并更新正式成果及同名压缩包 |
-| `python3 rebuild.py --out 新目录 --zip 新文件.zip` | 另存整套成果，保留正式稿 |
-| `python3 verify.py --numbers` | 用独立算法核对现有数值，仅需 Python 标准库 |
-| `python3 verify.py --zip 压缩包路径` | 核对数值、图表和包内文件 |
-| `python3 -m unittest -v test_auto` | 用临时副本测试改题、误改结果和更新失败时的恢复 |
-
-本机使用 Python 3.13、Typst 0.15.1、宋体、楷体、思源黑体和 STIX Two Math。图纸使用 HarmonyOS Sans SC 及 MiSans。启动脚本优先用 uv 管理依赖，也可在 Python 环境中运行 `python3 -m pip install -r requirements.txt`。换电脑可用 BEAM_FONT 和 BEAM_BOLD 指定中文 TrueType 字体，换字体后复查页码和标注。
-"""
-
-
-def audit_record(data, folder=ROOT, book_pdf=None):
-    """由同一份计算结果、源码与实际 PDF 页码生成课设自查记录，消除手录数据与正式稿脱节。"""
-    p = SimpleNamespace(**data["项目"])
-    g = SimpleNamespace(**data["几何"])
-    m = SimpleNamespace(**data["题设与组合"])
-    bar = SimpleNamespace(**data["构造"])
-    coef = SimpleNamespace(**data["计算系数"])
-    sv = SimpleNamespace(**data["抗剪设计"])
-    lift = SimpleNamespace(**data["起吊主拉"])
-    det = SimpleNamespace(**data["保护层与净距"])
-    levels = list(data["正截面"].values())
-    end, mid = levels[0], levels[-1]
-    checks = data["自动验算"]
-    columns = data["布置选择"]["columns"]
-    stress, neg = data["起吊正弯矩"][-1], data["起吊负弯矩"]
-    df, amount = data["挠度"], data["数量"]
-    mass = amount["分级质量kg"]
-    n3 = next(r for r in data["弯筋"] if r["id"] == "N3")
-    n7 = next(r for r in data["弯筋"] if r["id"] == "N7")
-    ctrl = data["控制值"]
-    location = "跨中" if ctrl["crack_at_mid"] else next(
-        r["id"] + " 下切点靠支座侧" for r in data["弯筋"] if r["layer"] and r["tang"] == ctrl["crack"]["u"])
-    alt = data["对照"][-1]
-    traces = sum(len(r["trace"]) for r in data["斜截面"])
-    stamp = signature(data, folder)[:12]
-    zip_name = f"{p.name}-{p.student}-{p.subject}B.zip"
-    file_count = len(release_files(folder.parent))
-    test_count = len(re.findall(r"^\s+def test_", (folder / "test_auto.py").read_text(encoding="utf-8"), re.M))
-    year, month = p.date.split(".")
-    width, height = MOMENT_SIZE
-    s01_w, s01_h = PLAN_SIZE
-    n7_need = next(r["need"] for r in data["剪力分配"] if r["id"] == "N7")
-    n7_have = next(r["have"] for r in data["剪力分配"] if r["id"] == "N7")
-    L = book_layout(book_pdf if book_pdf is not None else folder.parent / BOOK)
-    if L is not None:
-        s31_p = L.pdf_span("3.1")[0]
-        s82_p = L.s82
-        p_front = f"第 1～{L.body - 1} 页"
-        p_ch8 = L.pdf_range("8")
-        p_12 = L.pdf_range("1", "2.2")
-        p_12_start = L.pdf_span("1")[0]
-        p_3 = L.pdf_range("3.1", "3.5")
-        p_4 = L.pdf_range("4.1", "4.2")
-        p_4_start = L.pdf_span("4.1")[0]
-        p_56 = L.pdf_range("5", "6.2")
-        p_56_start = L.pdf_span("5")[0]
-        p_7 = L.pdf_range("7")
-        p_7_start = L.pdf_span("7")[0]
-        body_start_note = f"第 {L.body} 页、页脚 01 开始。** 第 1～2 页为封面和目录（不含前置任务书和指导书）"
-        all_pages = f"{L.total + 3} 页"
-    else:
-        s31_p = s82_p = p_12_start = p_4_start = p_56_start = p_7_start = 1
-        p_front = p_ch8 = p_12 = p_3 = p_4 = p_56 = p_7 = "详见计算书"
-        body_start_note = "正文首页、页脚 01 开始。** 前两页为封面和目录（不含前置任务书和指导书）"
-        all_pages = "全套 PDF"
-    return f"""# {p.subject} B 课设成果核查记录
-
-{p.name}　{p.student}　｜　第 {p.group} 组　｜　{year} 年 {int(month)} 月
-
-**全套电子成果已由单一事实来源自动复算并同步正式版。** 所有数值、书面代入式、正文插图、图纸、使用说明与本核查记录均由[原始题设](<AGENTS.md>)、[任务书](<{TASK}>)、[课程课件](<{SLIDES}>)及[设计参数](<课设成果/复算与制图/design.py>)经[beam.py](<课设成果/复算与制图/beam.py>)统一导出至[校核与坐标.json](<课设成果/复算与制图/校核与坐标.json>)。正式稿沿用老师分配的参数，第 8.2 节列明题设与规范差异。
-
-## 1　梁端放样、三维净距与吊装锚固复算结果
-
-自支座中心向跨中量，左右对称。可对照[计算书第 3.1～3.5、4.1～4.2 节](<课设成果/{BOOK}#page={s31_p}>)、[米格图 M-01 的 C 表](<课设成果/{MOMENT}>)、[配筋图 S-01 的弯起布置、N1～N14 独立大样和设计说明](<课设成果/{PLAN}>)及[可编辑 DXF](<课设成果/{CAD}>)。
-
-| 核查项 | 正式稿 |
-| --- | --- |
-| 吊点位置 / 吊装弯矩内侧零点（距梁端） | **{lift.lift:g} mm**（支座中心线）/ **{lift.zero:.2f} mm** |
-| N3 上端 / 上折点 / 梁轴交点 / 下折点 | {n3['start']:.2f} / {n3['up']:.1f} / {n3['cross']:.1f} / **{n3['low']:g} mm** |
-| N3 端头距梁端 / 越过零点余量 / 上直段 | {g.a+n3['start']:.2f} mm / **+{lift.margin:.2f} mm**（全程受压）/ {n3['legs']:g} mm（{coef.top_leg:g}d） |
-| N7 规格 / 上折点 / 下折点 / 上下直段 | 每端 **2Φ{bar.d7:g}**（{p.main}，外径 {bar.od7:.1f} mm）/ {n7['up']:g} / {n7['low']:.1f} mm / **{n7['legs']:g} mm（{coef.low_leg:g}d）**、{n7['straight']:g} mm |
-| N7 端头距梁端 / 两肢横向净距 | **{g.a+n7['start']:.2f} mm**（≥ {m.cover_min:g} mm）/ **{checks['n7']['value']:.1f} mm**（≥ {coef.clear_min:g} mm） |
-| N7 与 N3 / N1·N2 上弯端 / 箍筋弯钩外径净余 | **+{checks['end_gap']['value']:.2f} mm** / **+{checks['upturn']['value']:.2f} mm** / **+{det.hook_n7:.2f} mm**（三维无碰撞） |
-| N1 竖直段与首道箍筋纵向净距 / 首箍端面保护层 | **+{det.upturn_tie:.1f} mm** / **{det.stirrup_end:.1f} mm**（≥ {m.cover_min:g} mm） |
-| 混凝土与箍筋剪力分担比例 / 最大箍距 $s_{{v,\\max}}$ | **{sv.xi*100:g}%**（≥ {coef.shear_share_min*100:g}%）/ **{sv.svmax:.2f} mm**（按 ${coef.shear_conc:.2f}^2 = {coef.sv_factor:.4f}$ 精确反求，实取 {sv.sv2:g} mm） |
-| N3 下切点 / 下切点最小抗弯余量 | {n3['tang']:.2f} mm / {checks['reserve']['value']:.2f} kN·m |
-| 最大裂缝宽度 | 按外径、公称直径量取保护层分别为 **{checks['crack']['value']:.5f}、{checks['nominal']['value']:.5f} mm**，均由{location}控制 |
-| 起吊跨中最大压应力 / 最下排 N1 拉应力 | **{stress['sc']:.2f} MPa**（< {checks['concrete']['limit']:.2f} MPa）/ **{stress['sb']:.2f} MPa**（< {checks['steel']['limit']:g} MPa） |
-| 吊点负弯矩 / 梁底压应力 / N9、N13 拉应力 | **−{abs(neg['M']):.6f} kN·m** / **{neg['sc']:.4f} MPa** / **{neg['ss']:.4f}、{neg['sb']:.4f} MPa** |
-| 一片梁钢筋净量 / 混凝土净量 | **{amount['总kg']:.2f} kg**（{p.main} {mass[p.main]:.2f} kg + {p.tie} {mass[p.tie]:.2f} kg）/ **{amount['混凝土m3']:.5f} m³** |
-
-### 核查与修正要点
-
-1. **吊装受拉锚固闭合（JTG 3362—2018 第 9.3.10 条）**：参照 [JTG/T 3650—2020 第 17.2.6 条](https://xxgk.mot.gov.cn/2020/jigou/glj/202006/P020200630665628060420.pdf#page=221) 将吊点设于支座中心线（距端 {lift.lift:g} mm），内侧弯矩零点距端 {lift.zero:.2f} mm。N3 端头距端 {g.a+n3['start']:.2f} mm，越过零点 {lift.margin:.2f} mm、全程位于受压区，{coef.top_leg:g}d 上直段合规；N7 上折点位于支座中心，受 $d_7 \\le ({g.a:g} - {m.cover_min:g})/({coef.low_leg:g} + {coef.bend_factor:g}\\tan 22.5^\\circ) \\approx {bar.d7_max:.2f}\\text{{ mm}}$ 限制，取每端 **2Φ{bar.d7:g}**（{p.main}），上直段 {n7['legs']:g} mm 满足受拉区 {coef.low_leg:g}d，端距 {g.a+n7['start']:.2f} mm ≥ {m.cover_min:g} mm。
-2. **梁端全筋三维净距闭合**：N7 按 GB 1499.2—2024 表 3 取外包径 {bar.od7:.1f} mm（$z_7 = \\pm {bar.z7:g}\\text{{ mm}}$，$y_7 = {bar.top7:.1f}\\text{{ mm}}$），与 N1/N2 竖直上弯端头净余 **+{checks['upturn']['value']:.2f} mm**，与 N3 端头净余 **+{checks['end_gap']['value']:.2f} mm**，与 N10 箍筋 135° 弯钩净余 **+{det.hook_n7:.2f} mm**，两肢横向净距 **{checks['n7']['value']:.1f} mm ≥ {coef.clear_min:g} mm**，N1 竖肢与首箍净距 **+{det.upturn_tie:.1f} mm**，全梁 N1～N14 无三维碰撞。
-3. **剪力分配与箍距反求精确闭合**：按 JTG 3362—2018 第 5.2.13 条取混凝土与箍筋剪力分担比例 {sv.xi*100:g}%（≥ {coef.shear_share_min*100:g}%），N7 需 {n7_need:.2f} mm² ≤ 实配 {n7_have:.2f} mm²；最大箍距按精确系数 ${coef.shear_conc:.2f}^2 = {coef.sv_factor:.4f}$ 反求得 $s_{{v,\\max}} = {sv.svmax:.2f}\\text{{ mm}} > {sv.sv2:g}\\text{{ mm}}$，全梁共 {len(data['箍筋站位'])} 道双肢 φ{bar.dt:g} 箍筋。
-4. **吊点负弯矩与全书所见即所得（WYSIWYG）**：第 4.2 节阐明虽 $|M_{{\\text{{吊}}}}| \\ll M_{{cr,\\text{{顶}}}} \\approx {neg['Mcr_top']:.2f}\\text{{ kN}}\\cdot\\text{{m}}$（实际未开裂），仍按 JTG 3362—2018 第 7.2.4 条保守采用单筋开裂换算截面（$x_0 \\approx {neg['x']:.2f}\\text{{ mm}} < h - h'_2 = {g.h-g.root:g}\\text{{ mm}}$），并用同一公式 $n M (h - x_0)/I_{{cr}}$ 依次求得梁底、N9 及 N13 应力；计算书已解除人为页数压缩，采用统一字号、行距与自然分页，所有书面公式、插图、图纸及页码目录均与计算数据逐项闭合。
-
-## 2　题设条件与规范差异
-
-按[个人分配记录](<AGENTS.md>)，主算保持{p.grade}、{p.concrete}、{p.main}、{p.env}类环境、{p.life} 年和参数序号 {p.group}。下列差异已在[第 8.2 节](<课设成果/{BOOK}#page={s82_p}>)说明。
-
-| 题设及现稿 | 规范依据与判断 |
-| --- | --- |
-| {p.concrete}、{p.env}类环境、{p.life} 年 | 上部梁最低为 {coef.min_grade}，见 [JTG 3362—2018 表 4.5.3](https://xxgk.mot.gov.cn/jigou/glj/202006/P020230330561291441977.pdf#page=27)。[表 9.1.1 及注](https://xxgk.mot.gov.cn/jigou/glj/202006/P020230330561291441977.pdf#page=104)以相应最低强度等条件为基础，表列 30 mm，工厂预制可减 5 mm。侧面 {det.side:g} mm、底部 {det.bottom:.1f} mm、首箍端面 {det.stirrup_end:.1f} mm 符合本题暂取的 {m.cover_min:g} mm，仍不能判定耐久性合格。 |
-| 翼缘端厚 {g.edge} mm，根厚 {g.root} mm | 一般预制 T 梁悬臂端至少 {coef.edge_min} mm，若梁间采用横向整体现浇连接则至少 {coef.edge_joint} mm。题目没有指明该连接。根部 {g.root} mm 满足梁高 1/10 即 {g.h//10} mm 的要求。见[第 9.3.2 条](https://xxgk.mot.gov.cn/jigou/glj/202006/P020230330561291441977.pdf#page=111)。 |
-| 标准跨径 {g.standard} m，{p.grade} | [JTG B01—2014 表 6.0.2](https://xxgk.mot.gov.cn/2020/jigou/glj/202006/P020230628577830212881.pdf#page=26)与 [JTG D60—2015 表 1.0.5](https://xxgk.mot.gov.cn/2020/jigou/glj/202006/P020240327350422059754.pdf#page=5)均按单孔标准跨径判别。{g.standard} m 已进入中桥区间，按[表 4.1.5-1](https://xxgk.mot.gov.cn/2020/jigou/glj/202006/P020240327350422059754.pdf#page=24)对应一级。{g.L/1000:.2f} m 是计算跨径。 |
-| 普通装配式钢筋混凝土 T 梁 | 按 [JTG 3362—2018 第 4.1.4 条](https://xxgk.mot.gov.cn/jigou/glj/202006/P020230330561291441977.pdf#page=18)，跨径宜不大于 {coef.ordinary_span} m。此项为建议值。 |
-
-[补充对照](<课设成果/复算与制图/{DATA}>)另算了 {coef.min_grade}、一级、翼缘端厚 {alt['edge']} mm 并计入新增自重的工况。沿用本次配筋，按公称直径量取保护层时，最大裂缝宽度为 {alt['wn']:.5f} mm，超过[表 6.4.2](https://xxgk.mot.gov.cn/jigou/glj/202006/P020230330561291441977.pdf#page=69)的 {coef.crack_max:.2f} mm。此工况未用于本题主算。
-
-## 3　逐项对照正式稿
-
-依据[课件第 2、8～18 页](<{SLIDES}>)、[任务书第二至四、六部分](<{TASK}>)、[指导书第二至五部分](<结构设计原理课程设计指导书.md>)和[评分表](<课程设计评分表-结构设计原理B.md>)。下表均用 PDF 文件页码。
-
-| 核查项 | 位置 | 结果 |
-| --- | --- | --- |
-| 评分表 | [01，第 1 页](<课设成果/{SCORE}>) | 姓名、学号、题目、{p.grade}、{p.concrete}、{p.main}、第 {p.group} 组已填。等级、评语、签名和日期留给老师。 |
-| 计算书组成 | [02，{p_front}](<课设成果/{BOOK}>)、{p_ch8} | 封面、目录、计算正文、设计总结与参考文献（含 JTG/T 3650—2020 及 GB 1499.2—2024）齐全，正文紧随目录编排，不含前置任务书与指导书。 |
-| 作用组合与正截面 | [{p_12}](<课设成果/{BOOK}#page={p_12_start}>) | 按任务书表 1、表 2 第 {p.group} 组独立复算（写明 $\\gamma_L = {m.gammaL:.1f}$），基本、频遇、准永久弯矩依次为 {m.Md:.4f}、{m.Ms:.2f}、{m.Ml:.2f} kN·m。跨中 {columns*mid['k']}Φ{bar.d:g}、支座 {columns*end['k']}Φ{bar.d:g}，跨中抗力 {mid['Mu']:.2f} kN·m。受压区高度、配筋率、保护层净距及腹板、翼板构造筋均按条文校核。 |
-| 弯起、抗弯与抗剪 | [{p_3}](<课设成果/{BOOK}#page={s31_p}>) | 双肢 {p.tie} φ{bar.dt:g}，端部间距 {sv.sv1:g} mm、一般段 {sv.sv2:g} mm，共 {len(data['箍筋站位'])} 道；N7 为每端 2Φ{bar.d7:g}，N8 为每端 2Φ{bar.dh:g}。{len(data['斜截面'])} 处共 {traces} 条投影反算记录、斜段相交及两区不计斜筋抗剪下限（{sv.dense:.2f} > {m.V0:.2f} kN、{sv.Vfloor:.2f} > {sv.Vchange:.2f} kN）均通过。 |
-| 施工阶段 | [{p_4}](<课设成果/{BOOK}#page={p_4_start}>) | 吊点距端 {lift.lift:g} mm，跨中最低排拉应力 {stress['sb']:.2f} MPa，上缘压应力 {stress['sc']:.2f} MPa；吊点负弯矩区压应力 {neg['sc']:.4f} MPa，N9 为 {neg['ss']:.4f} MPa，N13 同曲率估算 {neg['sb']:.4f} MPa；腹板主拉应力上界 {lift.tau:.3f} MPa ≤ 箍筋抗剪 {lift.taus:.3f} MPa。 |
-| 裂缝、挠度、预拱度 | [{p_56}](<课设成果/{BOOK}#page={p_56_start}>) | 两种保护层算法分别为 {checks['crack']['value']:.5f}、{checks['nominal']['value']:.5f} mm（≤ {coef.crack_max:.2f} mm）。活载长期挠度 {df['wq']:.3f} mm（≤ {df['limit']:.3f} mm）。跨中上拱 {df['adopt']:.1f} mm，四分点 {df['quarter']:.1f} mm。 |
-| 材料表与净量 | [{p_7}](<课设成果/{BOOK}#page={p_7_start}>)、S-01 明细表 | {len(data['钢筋'])} 个编号、{len(amount['分规格'])} 种规格，{p.main} 为 {mass[p.main]:.2f} kg，{p.tie} 为 {mass[p.tie]:.2f} kg，合计 {amount['总kg']:.2f} kg。混凝土 {amount['混凝土m3']:.5f} m³。单长公式 $L_7$、$L_8$ 已分列，表格单位质量取 6 位小数与 $g_d$ 一致，使总长与质量逐行闭合。 |
-| 米格纸图 | [03，M-01](<课设成果/{MOMENT}>) | {width} × {height} mm，1 mm 方格。弯起钢筋、弯矩包络与抵抗弯矩三者共用里程。半跨 {g.H/g.xscale:g} mm，梁高 {g.h/g.xscale:g} mm。 |
-| 一片梁配筋图 | [04，S-01](<课设成果/{PLAN}>) | 3 号图纸 A3（{s01_w} × {s01_h} mm，GB 25/5/5/5 图框、工程黑白线宽、右下角标准标题栏）。主体 **1∶50**，下缘详图 1∶10。仅 N8 展开大样两端的弯弧按 1∶10 绘制，折点与骨架图对正。已核对 N8 模型的真实弯曲半径与中心线长度。DXF 模型与 A3 布局关联标注均已核对且零 WIPEOUT。 |
-
-## 4　交稿前清单
-
-- [ ] 核实封面和图签的“{p.className} 班”。现稿按学号推定，个人参数已对照[分配记录](<AGENTS.md>)，目录内没有老师原始分配 Excel 可交叉核实。
-- [x] 按老师分配的参数完成全套复算与单一事实来源统一，计算书、米格图、配筋图、DXF、使用说明、核查记录与压缩包已同步。
-- [ ] **手写正文从 PDF {body_start_note}。草图用铅笔，目录按手写完成后的实际页码填写。
-- [ ] 在 4 开米格纸上用铅笔完成三项合图。A3 配筋图可用 CAD 出图。按实际大小打印，量核米格图 100 mm 标尺及 A3 左半梁长 {g.L0/100:g} mm（梁高 {g.h/50:g} mm）。
-- [ ] 评分表随交。独立完成、书写质量、实际出图、考勤及讨论情况无法从电子文件判定。
-
-本记录由程序自动生成，对应[计算结果](<课设成果/复算与制图/{DATA}>)的校验码前 12 位 `{stamp}`。本次 **{len(checks)} 项**主算判定和 **{test_count} 个**自动化测试全部通过。已核对 4 份 PDF 共 {all_pages}、{len(data['钢筋'])} 种 DXF 钢筋大样、{len(data['箍筋站位'])} 道箍筋及[压缩包](<{zip_name}>)内的 {file_count} 个文件，压缩包与正式目录逐字节一致。本记录留作课设自查，不随正式包提交，不作为施工或吊装依据。
-"""
+    for t in a["checks"]:
+        rows.append(
+            f"| {t['name']} | {fmt(t['value'])} | {t['op']} | {fmt(t['limit'])} | {t['unit']} | {'通过' if t['ok'] else '超限'} |"
+        )
+    rows.extend(
+        [
+            "\n## 仍需本人完成\n",
+            "复算并手写成册，按实际页码填写目录。用铅笔画草图并落实米格纸要求。独立核对 CAD 图和钢筋明细，参与实际讨论。评语和评分由教师填写。\n",
+            "讨论建议围绕配筋比选、抗弯和裂缝的控制位置、成片侧焊、首排弯起钢筋的横锚及箍钩放样展开。\n",
+            "## 正式文件摘要\n",
+            "| 文件 | SHA-256 |\n| --- | --- |",
+        ]
+    )
+    for name, path in sorted(release_files(src.parent).items()):
+        if src in path.parents and path.name not in (DATA, SNAPSHOT):
+            continue
+        rows.append(f"| [{path.name}](<{name}>) | `{sha256(path.read_bytes()).hexdigest()}` |")
+    return "\n".join(rows) + "\n"

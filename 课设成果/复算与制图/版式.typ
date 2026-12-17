@@ -19,7 +19,7 @@
     let p=here().page()
     if p>1 {
       let body-p=query(<body>).first().location().page()
-      let cat=if p < body-p {"目录"} else {"设计计算书"}
+      let cat=if p < body-p {"目录"} else if p < query(<guide>).first().location().page() {"任务书"} else if p < query(<design>).first().location().page() {"指导书"} else {"设计计算书"}
       set text(font:sf,size:9pt,fill:gray)
       [#info.school　#info.course #h(1fr) #cat]
       v(2.25mm)
@@ -55,7 +55,7 @@
      (11.5pt, ink, 14pt, 7.5pt),
      (10.5pt, gray, 11pt, 6pt),
    ).at(it.level - 1)
-   block(above:above,below:below,sticky:true)[#sans(title,sz:size,b:true,color:color)]
+   block(above:above,below:below,sticky:true,inset:(bottom:3pt))[#sans(title,sz:size,b:true,color:color)]
  }
  body
 }
@@ -84,7 +84,7 @@
   })
   #table(columns:cols,
     stroke:(x,y)=>(top:if y==0 {.7pt+accent}else{none},bottom:if y==rows.len()-1 {.65pt+accent}else{.38pt+rule}),
-    inset:(x:3pt,y:pad),
+    inset:(x:3pt,y:pad + 1pt),
     align:(x,y)=> (if y==0 and tabhead {center} else if al==auto {center} else {al.at(x)})+horizon,
     fill:(x,y)=>if (y==0 and tabhead) {pale} else if y==accent-row {rgb("f2f6f8")}else{none},
     ..(if tabhead {(table.header(..styled(0,rows.first())),)} else {()}),
@@ -100,7 +100,7 @@
     let level = topic.level
     let target = topic.location()
     let pg = page-number(target.page() - body-p + 1)
-    let title = [#section-number(topic)#h(.65em)#topic.body]
+    let title = if topic.numbering==none {topic.body} else {[#section-number(topic)#h(.65em)#topic.body]}
     let styled = if level == 1 {sans(title,sz:11pt,b:true,color:accent)}
       else if level == 2 {sans(title,sz:10pt,b:true)}
       else {text(size:9.8pt,fill:if level == 3 {ink} else {gray},title)}

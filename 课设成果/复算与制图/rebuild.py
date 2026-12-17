@@ -1,17 +1,30 @@
 """重算、排版、整套核验后再发布，失败时保留原成果。"""
+
 import argparse
-from datetime import datetime
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from tempfile import TemporaryDirectory, NamedTemporaryFile
+from datetime import datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, is_zipfile
 
-from guide import guide, audit_record
-from project import (AUDIT, BOOK, DOCUMENTS, GUIDE, ROOT, SOURCES, TASK, assignment, select,
-                     check_archive, release_files, read_data)
+from guide import audit_record, guide
+from project import (
+    AUDIT,
+    BOOK,
+    DOCUMENTS,
+    GUIDE,
+    ROOT,
+    SOURCES,
+    TASK,
+    assignment,
+    check_archive,
+    read_data,
+    release_files,
+    select,
+)
 
 
 def run(src, *cmd):
@@ -20,6 +33,7 @@ def run(src, *cmd):
 
 def build(out, archive=None):
     from beam import save
+
     src = out / ROOT.name
     src.mkdir(parents=True)
     for name in SOURCES:
@@ -57,8 +71,9 @@ def replace_bytes(path, content):
 
 def publish(stage, package, target, archive, extra=None):
     files = release_files(stage)
-    updates = {target / file.relative_to(stage): file for file in files.values()
-               if file.name not in SOURCES}
+    updates = {
+        target / file.relative_to(stage): file for file in files.values() if file.name not in SOURCES
+    }
     updates[archive] = package
     if extra:
         updates.update(extra)
@@ -96,17 +111,21 @@ def update():
             if f"课设成果/{ROOT.name}/beam.py" not in z.namelist():
                 raise ValueError(f"同名压缩包与课程项目不符，已保留 {archive}")
     with TemporaryDirectory(prefix="tbeam-build-") as work:
-        stage, package = Path(work)/"课设成果", Path(work)/name
+        stage, package = Path(work) / "课设成果", Path(work) / name
         build(stage, package)
         # 如计算期间输入或源文件又发生了变化，避免用旧内容覆盖新成果。
         staged_data = read_data(stage / ROOT.name)
-        if any((ROOT/name).read_bytes() != (stage/ROOT.name/name).read_bytes() for name in SOURCES):
+        if any(
+            (ROOT / name).read_bytes() != (stage / ROOT.name / name).read_bytes() for name in SOURCES
+        ):
             raise ValueError("生成期间源文件发生变化，请重新执行复算")
         extra = {}
         course_dir = target.parent
         if (course_dir / "AGENTS.md").is_file() and (course_dir / TASK).is_file():
             audit_stage = Path(work) / AUDIT
-            audit_stage.write_text(audit_record(staged_data, stage / ROOT.name, stage / BOOK), encoding="utf-8")
+            audit_stage.write_text(
+                audit_record(staged_data, stage / ROOT.name, stage / BOOK), encoding="utf-8"
+            )
             extra[course_dir / AUDIT] = audit_stage
         publish(stage, package, target, archive, extra=extra)
     print("正式成果已更新", target)

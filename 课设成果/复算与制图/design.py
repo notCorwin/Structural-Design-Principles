@@ -1,46 +1,9 @@
-"""本题的材料表、计算系数和布置选择。原始尺寸、荷载和分组只从任务书读取。
-保留课设已选的钢筋品种、弯起排数和放样偏好，尺寸、根数、控制截面和验算由程序求出。
-"""
-from math import ceil, floor, isclose, pi, sqrt
-from types import SimpleNamespace
+"""单片预制内梁。单位 mm、MPa、kN、kN·m。引入图上定位参数，不录入计算结果。"""
 
-# 本题采用的材料取值，单位 MPa。C40 只用于原有的补充对照。
-CONCRETE = {
-    "C35": dict(fck=23.4, ftk=2.20, fcd=16.1, ftd=1.52, Ec=31500., eta=1.60),
-    "C40": dict(ftk=2.40, fcd=18.4, Ec=32500., eta=1.45),
-}
-STEEL = {"HRB400": (200000., 330., .53), "HPB300": (210000., 250.)}
-OUTER = {6: 7.0, 8: 9.2, 10: 11.5, 25: 28.4, 28: 31.6, 32: 35.8}
-IMPORTANCE = {"二级": 1., "一级": 1.1}
+import itertools
+from math import pi, sqrt, tan
 
-# 沿用本题的计算口径。百分数名称以 pct 结尾，其他配筋率用小数。
-rule = SimpleNamespace(
-    gammaG=1.2, gammaQ=1.4, gammaL=1.0, psi=.75, frequent=.7, quasi=.4,
-    cover_min=25., density=7850., gs=26., dyn=1.2, flange_factor=12, trial_ratio=.07,
-    clear_min=40., clear_factor=1.25, min_factor=45, min_pct=.20, pct_cap=2.5,
-    side_min=.001, side_max=.002, wing_min=.004, side_pitch=200, end_min=100, end_max=150,
-    through_fraction=.2, inner_factor=5, bend_factor=10.5, top_leg=10, low_leg=20,
-    weld_factor=5, weld_short_factor=2.5,
-    shear_share=.98, shear_share_min=.60, shear_size=.51, shear_limit=.50, shear_conc=.45, shear_bar=.75,
-    alpha1=1., alpha3=1.1, shear_slope=.6, sv_factor=.45**2, sv_min=.0014,
-    sv_abs_max=400, sv_dmin=8, proj_factor=.6, m_cap=3.,
-    conc_stress=.80, steel_stress=.75, tau_trigger=.25,
-    crack_max=.20, rho_lo=.01, rho_hi=.10, crack_lever=.87, crack_de=1.3,
-    crack_const=.36, crack_slope=1.7, long_ratio=.5, stiffness=.95,
-    deflection_divisor=600, camber_divisor=1600, camber_live=.5,
-    min_grade="C40", edge_min=100, edge_joint=140, ordinary_span=16, grade_span=20,
-)
-# 这里均为设计选择，不填入由它们推导出的长度、配筋面积、箍筋道数及质量。
-layout = SimpleNamespace(
-    lift=180., d7=6, z7=26.5, upper7=120., lower7=200., allowance=1., first=30., top=67.6, support_layers=2, columns=2,
-    main_diameters=(25, 28, 32), layer_choices=(4, 5, 6),
-    d9=25, dt=8, dw=6, dh=10, d12=10, d13=8, wing_pitch=200, long_pitch=150,
-    hook_radius_factor=2.5, hook_tail_factor=7, corner_offset=12., end_extension=500.,
-    general_pitches=(150, 125, 100, 75), dense_pitches=(100, 75, 50),
-    # 原稿弯点仅作可行域内的放样偏好。任一项改为 None，自动按可行区间中点放样。
-    lower_targets=(1740, 2760, 3800, 5550), aux_upper=3300, setout_step=10,
-    xscale=25, mscale=20,
-)
+from project import assignment, select
 
 
 def require(condition, message):
@@ -48,105 +11,354 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def area(diameter):
-    return pi * diameter**2 / 4
+def area(d):
+    return pi * d * d / 4
 
 
-def clamp_rho(rho):
-    return min(rule.rho_hi, max(rule.rho_lo, rho))
+source = assignment()
+info, section_row, load_row = select(source)
+std = int(section_row[0])
+L0, L = [round(float(v) * 1000) for v in section_row[1:3]]
+h, bi, b, edge0, root = map(int, section_row[3:])
+H = L / 2
+a = (L0 - L) / 2
+G0, P, Qi, Q, V0, Vh = map(float, load_row[2:8])
+require(
+    (std, L0, L, h, bi, b, edge0, root) == (20, 19960, 19600, 1500, 2100, 200, 80, 160),
+    "截面已变化，需重新布置骨架及图幅",
+)
+require(G0 > 0 and P > 0 and Qi > Q > 0 and V0 > Vh > 0, "请核对恒载、人群、汽车冲击及支点/跨中剪力")
+hr, hp = info["main"], info["tie"]
+fs, fv, Es = 330.0, 250.0, 200000.0
+dyn, gs, density = 1.2, 26.0, 7850.0
+xi_b = 0.53
+material = {
+    "fck": 23.4,
+    "ftk": 2.20,
+    "fcd": 16.1,
+    "ftd": 1.52,
+    "E": 31500.0,
+    "eta": 1.6,
+    "la": 33,
+    "hook": 28,
+}
+# GB 1499.2—2024 表3 内径加两侧横肋公称高度。外径用于几何，受力和质量用公称截面。
+OD = {
+    6: 7.0,
+    8: 9.3,
+    10: 11.6,
+    12: 13.9,
+    14: 16.2,
+    16: 18.4,
+    20: 22.7,
+    22: 25.1,
+    25: 28.4,
+    28: 31.6,
+    32: 35.8,
+}
+# N1～N6 自下而上，每排左右各一根。N3 是第一排主弯筋，在支座中心面向两翼横锚。
+D = [32, 28, 22, 32, 32, 32]
+z = 39.0
+a1 = 52.0
+d7 = 28
+top = 82.0
+upper = top + (OD[d7] + OD[D[3]]) / 2
 
 
-def crack_width(c2, stress, modulus, cover, dia, rho):
-    return c2 * stress / modulus * (cover + rule.crack_de * dia) / (
-        rule.crack_const + rule.crack_slope * clamp_rho(rho))
+def ordinates(ds):
+    y = [h - a1]
+    for p, q in itertools.pairwise(ds):
+        y.append(y[-1] - (OD[p] + OD[q]) / 2)
+    return y
 
 
-def screen(*, h, b, bf, hef, fcd, fs, Es, xi_b, Md, Ms, C2, cover):
-    """先按实际外径、根数和截面试配，按面积由小到大挑选，后续仍须逐段复核。"""
+Y = ordinates(D)
+As = [2 * area(d) for d in D]
+# N1、N2 同心 90°末端。端面在 u=-180，靠端方向为负。
+xc = -8.0
+r2 = 3 * D[1]
+r1 = r2 + Y[0] - Y[1]
+yc = Y[1] - r2
+endtop = top + OD[d7] / 2
+# N8 双肢 U 箍。从支座向跨中 2300 以内加密，首道中心距梁端 30。
+dt = 8
+stR = 22.5
+leg = z + stR
+hooklen = 48.0
+yaw = 18.0
+one_ties = [-150] + [-100 + 80 * i for i in range(31)] + [2300 + 125 * i for i in range(1, 61)]
+ties = one_ties + [L - u for u in one_ties[-2::-1]]
+# 奇数道（自左端起）偏转正 z 侧钩，偶数道偏转负 z 侧钩。两种做法互为镜像。
+turns = {u: (1 if j % 2 == 0 else -1) for j, u in enumerate(ties)}
+sv1, sv2, split = 80, 125, 2300
+av = 2 * area(dt)
+# N9 通长腰筋；N10 端部错半格填入，端段超出变箍点 500。
+side_y = [170 + 200 * i for i in range(7)]
+extra_y = [270 + 200 * i for i in range(6)]
+endshort = split + 500
+
+
+def zs(d):
+    return leg + dt / 2 + OD[d] / 2
+
+
+# N11横、N12纵；N13在支点与N3横直段贴焊。横筋避开N3、N13。
+y3 = 41.0
+ydeck = y3 + (OD[22] + OD[8]) / 2
+# 横筋轴线在分布筋之上，外皮相切。
+ytie = ydeck - (OD[12] + OD[8]) / 2
+z13 = 765
+u13 = -OD[22]
+wing_x = [-100 + 100 * i for i in range(199) if i not in (1, 197)]
+wing_z = [100, 290, 430, 560, 700, 850, 920]
+# 上部切线理论折点，当第一排由斜线转向翼板横向时，角度为90°，其余为45°。
+U = [0, 1000, 1970, 2920]
+tails = [480, 680, 680, 680]
+
+
+def bend(i):
+    d = D[i - 1]
+    R = 10.5 * d
+    yt = y3 if i == 3 else upper
+    y = Y[i - 1]
+    u = U[i - 3]
+    B = u + y - yt
+    cut = R * tan(pi / 8)
+    ctop = R if i == 3 else cut
+    leglen = tails[i - 3]
+    top_arc = R * pi / (2 if i == 3 else 4)
+    bottom_arc = R * pi / 4
+    diag = (y - yt) * sqrt(2) - cut - ctop
+    T = B + cut
+    length = L - 2 * T + 2 * (bottom_arc + diag + top_arc + leglen)
+    return {
+        "i": i,
+        "id": f"N{i}",
+        "d": d,
+        "od": OD[d],
+        "R": R,
+        "y": y,
+        "yt": yt,
+        "U": u,
+        "B": B,
+        "T": T,
+        "C": u + h / 2 - yt,
+        "topCut": ctop,
+        "cut": cut,
+        "Ta": u + ctop / sqrt(2),
+        "Tb": B - cut / sqrt(2),
+        "tail": leglen,
+        "anchor": z + R + leglen if i == 3 else u - cut - leglen,
+        "diag": diag,
+        "topArc": top_arc,
+        "botArc": bottom_arc,
+        "midL": L - 2 * T,
+        "length": length,
+    }
+
+
+bends = [bend(i) for i in range(3, 7)]
+
+
+def layers(u):
+    return 2 + sum(u >= r["T"] for r in bends)
+
+
+def factor(u):
+    return u * (L - u) / H**2
+
+
+def schedule():
     rows = []
-    for dia in layout.main_diameters:
-        od = OUTER[dia]
-        cy = ceil(cover + layout.dt + od / 2)
-        gap = b - 2 * (cover + layout.dw + layout.dt) - 2 * od
-        minimum = max(rule.clear_min, rule.clear_factor * dia)
-        for k in layout.layer_choices:
-            h0 = h - cy - (k - 1) * od / 2
-            count = k * layout.columns
-            As = count * area(dia)
-            x = fs * As / (fcd * bf)
-            if x > min(hef, xi_b * h0):
-                continue  # 已不属于这里使用的第一类截面计算模型
-            mu = As * fs * (h0 - x / 2) * 1e-6
-            rho = As / (2 * (h - h0) * b)
-            stress = Ms * 1e6 / (rule.crack_lever * h0 * As)
-            w = crack_width(C2, stress, Es, cy - od / 2, dia, rho)
-            nominal = crack_width(C2, stress, Es, cy - dia / 2, dia, rho)
-            rows.append(dict(d=dia, od=od, k=k, bars=count, a=cy, As=As, h0=h0, x=x,
-                             Mu=mu, w=w, nom=nominal, gap=gap, gap_min=minimum,
-                             ok=mu >= Md and max(w, nominal) <= rule.crack_max and gap >= minimum))
-    rows.sort(key=lambda r: r['As'])
-    # 正式图的 N3～N6 分别对应一排弯起主筋。只在这一骨架的可行方案中择优。
-    layers = layout.support_layers + len(layout.lower_targets)
-    best = next((r for r in rows if r['ok'] and r['k'] == layers), None)
-    require(best is not None, "没有兼顾抗弯、裂缝、净距和现有弯起排数的纵筋方案，请复核题设和布置")
-    comparison = next((r for r in rows if r['Mu'] >= Md and r['w'] > rule.crack_max), None)
-    return rows, best, comparison
+
+    def add(name, d, n, ell, tier=hr):
+        no = len(rows) + 1
+        lm = n * ell / 1000
+        kgm = area(d) * density * 1e-6
+        rows.append(
+            {
+                "i": no,
+                "id": "N" + str(no),
+                "name": name,
+                "d": d,
+                "num": n,
+                "length": ell,
+                "lm": lm,
+                "unit": kgm,
+                "kg": kgm * lm,
+                "mat": tier,
+            }
+        )
+
+    for d, r in zip(D[:2], [r1, r2]):
+        add("通长主筋", d, 2, L - 2 * xc + pi * r + 2 * (yc - endtop))
+    for r in bends:
+        add("横锚弯起筋" if r["i"] == 3 else "弯起主筋", r["d"], 2, r["length"])
+    add("架立筋", d7, 2, L0 - 2 * 34)
+    add("双肢箍筋", dt, len(ties), 2 * (Y[0] - top) + 2 * z + 2.5 * pi * stR + 2 * hooklen, hp)
+    add("腹板通长筋", 6, len(side_y) * 2, L0 - 2 * 30)
+    add("端部加密筋", 8, len(extra_y) * 4, a - 30 + endshort)
+    add("翼板横筋", 12, len(wing_x), bi - 2 * 30)
+    add("翼板纵筋", 8, len(wing_z) * 2, L0 - 2 * 30)
+    add("支点横筋", 22, 2, z13 * 2)
+    by = {k: sum(r["kg"] for r in rows if r["mat"] == k) for k in (hr, hp)}
+    sizes = []
+    for m, d in sorted({(r["mat"], r["d"]) for r in rows}, reverse=True):
+        sub = [r for r in rows if (r["mat"], r["d"]) == (m, d)]
+        sizes.append(
+            {
+                "mat": m,
+                "d": d,
+                "unit": sub[0]["unit"],
+                "lm": sum(r["lm"] for r in sub),
+                "kg": sum(r["kg"] for r in sub),
+            }
+        )
+    return {"rows": rows, "by": by, "total": sum(by.values()), "sizes": sizes}
 
 
-def mesh(L0, bi, b, h, cover):
-    """翼板横筋等距居中。腹板端段在两处最大间隔中增配短筋。"""
-    pitch = layout.wing_pitch
-    count = floor((L0 - 2 * (cover + OUTER[layout.d12]/2)) / pitch) + 1
-    start = (L0 - (count - 1) * pitch) / 2
-    lateral = floor((bi/2 - cover - OUTER[layout.d13]/2 - b/2) / layout.long_pitch) + 1
-    require(count > 1 and lateral > 0, "翼板宽度或长度不足以布筋")
-    stations = [start + j*pitch for j in range(count)]
-    zs = [b/2 + j*layout.long_pitch for j in range(lateral)]
-    # N11 上下各留一个最大节距，外侧首末两格由 N14 对分，内部按加密段上限均分。
-    step = min(b, rule.side_pitch)
-    centre = h - 4*step
-    spaces = ceil(centre/rule.end_max)
-    require(spaces > 0, "梁高不足以按现有腹板分区排筋")
-    ys = [step] + [round(2*step + j*centre/spaces, 1) for j in range(spaces+1)] + [h-step]
-    extra = [(ys[0]+ys[1])/2, (ys[-2]+ys[-1])/2]
-    return start, stations, zs, ys, extra
+def seam_layout():
+    """两骨架、两端均对称。每个数值代表相贴直线的中心，两面各施焊一次。"""
+    stitch = []
+    pitch = 7 * sv2
+    for i, start in enumerate((487.5, 1737.5, 3112.5, 4112.5, 4862.5)):
+        width = 2.5 * max(D[i : i + 2])
+        centers = [start + j * pitch for j in range(12) if start + j * pitch < H]
+        stitch.append(
+            {
+                "id": f"N{i + 1}/N{i + 2}",
+                "height": Y[i] - OD[D[i]] / 2,
+                "len": width,
+                "centers": centers,
+                "midgap": 2 * (H - centers[-1]),
+            }
+        )
+    starts = [xc, *[v["T"] + 2 * r["len"] for v, r in zip(bends, stitch[1:])]]
+    half = [(i, v["T"], starts[i]) for i, v in enumerate(bends, 1)]
+    for i, r in enumerate(stitch):
+        require(r["centers"][0] - r["len"] / 2 > starts[i], "短缝须落在弯曲和长焊缝之外")
+        for center in r["centers"]:
+            x, y = center - r["len"] / 2, center + r["len"] / 2
+            if x > split:
+                require(
+                    min(abs(center - v) for v in one_ties) >= (r["len"] + dt) / 2,
+                    "一般区短缝须错开箍筋投影",
+                )
+            half.append((i, x, y))
+    gap = min(max(x - b, a - y) for i, x, y in half for j, a, b in half if j == i + 1)
+    require(gap > 0, "相邻受力钢筋的侧缝需要错开")
+    short = sum(len(t["centers"]) * t["len"] for t in stitch)
+    low = sum(2 * r["len"] for r in stitch[1:])
+    high = sum(5 * v["d"] for v in bends)
+    return {
+        "short": stitch,
+        "pitch": pitch,
+        "gap": gap,
+        "shortCount": 4 * sum(len(r["centers"]) for r in stitch),
+        "longCount": 8 * len(bends),
+        "shortMetres": 8 * short / 1000,
+        "totalMetres": 8 * (short + low + high) / 1000,
+    }
 
 
-def cage(b, od, cover):
-    """由外向内推算两列中心线；斜筋与架立筋、主筋按外径相切定位。"""
-    radius = layout.hook_radius_factor * layout.dt
-    side = b/2 - cover - layout.dw/2
-    z = side - layout.dw/2 - layout.dt/2 - radius
-    aux = ceil((rule.clear_min + OUTER[layout.dh])/2)
-    def vertical(outside):
-        distance = (outside + OUTER[layout.dh])/2
-        require(0 < z-aux < distance, "专设斜筋与主筋或架立筋无法按外径相切")
-        return sqrt(distance**2 - (z-aux)**2)
-    # 上端按 0.1 mm 就近放样，下端向上取整到 0.1 mm，避免挤入下层骨架。
-    aux_top = round(layout.top + vertical(OUTER[layout.d9]), 1)
-    aux_rise = ceil(10*vertical(od))/10
-    wing_top = ceil(cover + OUTER[layout.d12]/2)
-    wing_long = ceil(10*(wing_top + (OUTER[layout.d12]+OUTER[layout.d13])/2))/10
-    return radius, side, z, aux, aux_top, aux_rise, wing_top, wing_long
+def weld_pad(pair):
+    """试拼外包自接触线向两侧各留的几何尺寸，顺序为 u、y、z。"""
+    return (11.0, 14.0, 0.0) if pair == "N3/N13" else (0.0, 14.0, 18.0)
 
 
-def stirrup_plan(*, start, half, h, max_pitch, shear, resistance):
-    """枚举两区箍距，先保证加密范围、两区下界和整跨对称，再选道数最少的布置。"""
-    plans = []
-    for normal in layout.general_pitches:
-        if normal > max_pitch:
-            continue
-        for dense in layout.dense_pitches:
-            if dense >= normal or resistance(dense) <= shear(0):
-                continue
-            for n1 in range(ceil((h-start)/dense), ceil((half-start)/dense)):
-                split = start + n1*dense
-                n2 = round((half-split)/normal)
-                if n2 < 1 or not isclose(split+n2*normal, half, abs_tol=1e-8):
-                    continue
-                if resistance(normal) > shear(split):
-                    plans.append((n1+n2, split, dense, normal, n1, n2))
-                    break
-    require(plans, "无法在首箍与跨中之间按整间距排布且满足抗剪下界，请复核箍距、梁长或荷载")
-    _, split, dense, normal, n1, n2 = min(plans)
-    return dense, normal, split, n1, n2
+def seam_paths():
+    """CAD 的接触定位线。每处两面施焊，线数按接触处计，不模拟焊脚。"""
+    lay = seam_layout()
+    for side in (-1, 1):
+        for right in (False, True):
+
+            def point(x, y, offset=z, side=side, right=right):
+                return (L - x if right else x, 5600 + side * offset, h - y)
+
+            for i, r in enumerate(lay["short"]):
+                y = r["height"]
+                half = r["len"] / 2
+                for u in r["centers"]:
+                    yield "S", r["id"], point(u - half, y), point(u + half, y)
+                if i:
+                    t = bends[i - 1]["T"]
+                    yield "B", r["id"], point(t, y), point(t + 4 * half, y)
+            for v in bends:
+                if v["i"] == 3:
+                    x = u13 / 2
+                    yield "U", "N3/N13", point(x, y3, 310), point(x, y3, 420)
+                else:
+                    u = v["U"] - v["cut"]
+                    y = top + OD[d7] / 2
+                    yield "U", v["id"] + "/N7", point(u - 5 * v["d"], y), point(u, y)
+
+
+def common():
+    return {
+        "L0": L0,
+        "L": L,
+        "H": H,
+        "h": h,
+        "bi": bi,
+        "b": b,
+        "root": root,
+        "edge": edge0,
+        "std": std,
+        "a": a,
+        "G": G0,
+        "Q": Q,
+        "Qi": Qi,
+        "P": P,
+        "V0": V0,
+        "Vh": Vh,
+        "D": D,
+        "OD": [OD[d] for d in D],
+        "z": z,
+        "Y": Y,
+        "a1": a1,
+        "As": As,
+        "top": top,
+        "upper": upper,
+        "xc": xc,
+        "yc": yc,
+        "r1": r1,
+        "r2": r2,
+        "endtop": endtop,
+        "dt": dt,
+        "R": stR,
+        "leg": leg,
+        "hook": hooklen,
+        "yaw": yaw,
+        "ties": ties,
+        "turns": [turns[u] for u in ties],
+        "sv1": sv1,
+        "sv2": sv2,
+        "split": split,
+        "av": av,
+        "waist": side_y,
+        "extra": extra_y,
+        "side6": zs(6),
+        "side8": zs(8),
+        "endshort": endshort,
+        "wingX": wing_x,
+        "ytie": ytie,
+        "ydeck": ydeck,
+        "z13": z13,
+        "u13": u13,
+        "bends": bends,
+        "fs": fs,
+        "fv": fv,
+        "Es": Es,
+        "gs": gs,
+        "dyn": dyn,
+        "density": density,
+        "steel": schedule(),
+        "seams": seam_layout(),
+        "gap": 2 * z - max(OD[d] for d in D),
+        "bottomCover": a1 - stR - dt / 2,
+        "waistCover": b / 2 - zs(8) - OD[8] / 2,
+        "endCover": a + xc - r1 - OD[D[0]] / 2,
+        "deckCover": y3 - OD[22] / 2,
+        "sideArea": 2 * len(side_y) * area(6),
+        "denseArea": 2 * (len(side_y) * area(6) + len(extra_y) * area(8)),
+    }

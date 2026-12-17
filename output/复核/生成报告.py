@@ -1,5 +1,5 @@
 """生成专项复核 PDF。依赖 ReportLab 和 ~/Library/Fonts 下的 MiSans 字体。
-在课设根目录执行 python3 -B output/复核/生成报告.py。同步重算 JSON，仅读取正式版。
+在课设根目录执行 python3 -B output/复核/生成报告.py。同步重算 JSON，仅读取保留的旧版基准。
 """
 from pathlib import Path
 import math
@@ -18,7 +18,7 @@ m.save_data(data)
 fdir=Path.home()/"Library/Fonts"
 for tag,fn in [('r','MiSans_0.ttf'),('m','MiSans Medium.ttf'),('b','MiSans Heavy.ttf')]:
     pdfmetrics.registerFont(TTFont(tag,str(fdir/fn)))
-out=m.HERE.parent/"pdf"/"N7共面折返方案专项复核.pdf"
+out=m.HERE.parent/"pdf"/"旧版试算-N7共面折返方案专项复核.pdf"
 out.parent.mkdir(exist_ok=True)
 W,H=A4
 L=44
@@ -195,7 +195,7 @@ def end(y,*refs):
             xx=link(xx,773,names[sym]+'  '+cl,sym,pg,8.55)+17
         assert xx<=R+18,(page,xx)
     rule(L,794,R,794)
-    put(L,804,'2026.12.17     /     课程方案复核     ·     非施工文件',8.6,'m',mute)
+    put(L,804,'2026.12.17     /     旧版试算存档     ·     与当前课设成果编号无关',8.6,'m',mute)
     put(R,803,f'{page:02d}   /   {npage:02d}',9.3,'m',teal,'r')
     c.showPage()
 

@@ -1,9 +1,10 @@
 """原始题设的唯一入口。交付包脱离课程目录时使用随计算结果保存的题设快照。"""
+
 import hashlib
 import json
-from tempfile import NamedTemporaryFile
 import re
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 ROOT = Path(__file__).resolve().parent
 DATA = "校核与坐标.json"
@@ -15,8 +16,12 @@ BOOK = "02 设计计算书.pdf"
 MOMENT = "03 弯矩包络图与抵抗弯矩图（4开）.pdf"
 PLAN = "04 主梁配筋图（A3）.pdf"
 CAD = "04 主梁配筋图（可编辑）.dxf"
+HAND = "手绘辅助"
+PAPER = f"{HAND}/课程设计用纸（A4）.pdf"
+BLANK = f"{HAND}/空白米格纸（4开）.pdf"
+PLOT = f"{HAND}/米格图手绘定位表（A4）.pdf"
 MOMENT_SIZE = (500, 350)  # 横向 4 开整张米格纸，单位 mm
-PLAN_SIZE = (420, 297)    # A3 纸空间和 PDF 共用
+PLAN_SIZE = (420, 297)  # A3 纸空间和 PDF 共用
 TASK = "钢筋混凝土简支T梁主梁设计任务书.md"
 SLIDES = "结构设计原理课程设计.md"
 AUDIT = "课设成果核查记录.md"
@@ -30,7 +35,18 @@ def assignment(folder=ROOT.parent.parent):
     for path in (student, task, slides):
         if not path.is_file():
             raise ValueError(f"课程目录缺少 {path.name}，无法和另一份原件配套读取")
-    fields = ("姓名", "学号", "参数序号", "结构重要性等级", "砼等级", "钢筋级别", "设计使用年限", "环境类别")
+    fields = (
+        "姓名",
+        "学号",
+        "所属学院",
+        "所属班级",
+        "参数序号",
+        "结构重要性等级",
+        "砼等级",
+        "钢筋级别",
+        "设计使用年限",
+        "环境类别",
+    )
     person = {}
     for line in student.read_text(encoding="utf-8").splitlines():
         key, _, value = line.partition("：")
@@ -43,14 +59,18 @@ def assignment(folder=ROOT.parent.parent):
     if missing:
         raise ValueError(f"{student.name} 缺少 {'、'.join(sorted(missing))}")
     text = task.read_text(encoding="utf-8")
-    meta = {key: value.strip() for key, value in re.findall(
-        r"^(指导老师|学生专业|学生班级|设计时间)：(.+)$", text, re.M)}
+    meta = {
+        key: value.strip()
+        for key, value in re.findall(
+            r"^(指导老师|学生专业|学生班级|设计时间)：(.+)$", text, re.MULTILINE
+        )
+    }
 
-    meta["course"] = re.findall(r"^# (.+) 任务书$", text, re.M)[0]
-    meta["title"] = re.findall(r"^\*\*\((.+)\)\*\*", text, re.M)[0]
-    meta["shortTitle"] = re.findall(r"^\*\*(.+设计)\*\*", text, re.M)[0]
+    meta["course"] = re.findall(r"^# (.+) 任务书$", text, re.MULTILINE)[0]
+    meta["title"] = re.findall(r"^\*\*\((.+)\)\*\*", text, re.MULTILINE)[0]
+    meta["shortTitle"] = re.findall(r"^\*\*(.+设计)\*\*", text, re.MULTILINE)[0]
     meta["tie"] = re.findall(r"箍筋采用\s*(HPB[0-9]+)", text)[0]
-    org = re.search(r"^(\S+大学)\s+(\S+学院)\s*$", slides.read_text(encoding="utf-8"), re.M)
+    org = re.search(r"^(\S+大学)\s+(\S+学院)\s*$", slides.read_text(encoding="utf-8"), re.MULTILINE)
     if not org:
         raise ValueError(f"无法从 {slides.name} 读取学校和学院名称")
     meta["school"], meta["department"] = org.group(1), org.group(2)
@@ -72,12 +92,33 @@ def assignment(folder=ROOT.parent.parent):
         return result
 
     sections = rows("标准跨径", ("标准跨径", "预制", "计算跨径", "h ", "bᵢ", "b ", "h₁", "h₂"))
-    groups = rows("序号 | 跨径", ("序号", "跨径", "跨中弯矩标准值·恒载", "人群",
-                                 "汽车·考虑", "汽车·不考虑", "支点", "跨中", "材料", "主筋"))
+    groups = rows(
+        "序号 | 跨径",
+        (
+            "序号",
+            "跨径",
+            "跨中弯矩标准值·恒载",
+            "人群",
+            "汽车·考虑",
+            "汽车·不考虑",
+            "支点",
+            "跨中",
+            "材料",
+            "主筋",
+        ),
+    )
     for row in groups:
         row[4] = re.sub(r"^\$\\underline\{([\d.]+)\}\$$", r"\1", row[4])
         row[8:] = [s.split("<br>") for s in row[8:]]
-    return dict(person=person, meta=meta, sections=sections, groups=groups)
+    guide = (folder / "结构设计原理课程设计指导书.md").read_text(encoding="utf-8")
+    return {
+        "person": person,
+        "meta": meta,
+        "sections": sections,
+        "groups": groups,
+        "task": text,
+        "guide": guide,
+    }
 
 
 def select(source):
@@ -95,24 +136,47 @@ def select(source):
     if p["砼等级"] not in loads[8] or p["钢筋级别"] not in loads[9]:
         raise ValueError("分配材料不在任务书本组范围内")
     # 本项目的材料特性、焊接骨架和构造说明只适用于这一组。
-    if meta["tie"] != "HPB300" or (group, section[0], p["结构重要性等级"], p["砼等级"], p["钢筋级别"],
-        p["设计使用年限"], p["环境类别"]) != (2, "20", "二级", "C35", "HRB400", "100", "II"):
+    if meta["tie"] != "HPB300" or (
+        group,
+        section[0],
+        p["结构重要性等级"],
+        p["砼等级"],
+        p["钢筋级别"],
+        p["设计使用年限"],
+        p["环境类别"],
+    ) != (2, "20", "二级", "C35", "HRB400", "100", "II"):
         raise ValueError("分配条件改变，请重新设计截面、材料和配筋后再出图")
     student = p["学号"]
-    info = dict(name=p["姓名"], student=student, group=group, grade=p["结构重要性等级"],
-                concrete=p["砼等级"], main=p["钢筋级别"], tie=meta["tie"], life=int(p["设计使用年限"]),
-                env=p["环境类别"].replace("II", "Ⅱ"), teacher=meta["指导老师"], major=meta["学生专业"],
-                cohort=meta["学生班级"], week=meta["设计时间"], className=f"道桥渡 {student[2:4]}{student[-4:-2]}",
-                school=meta["school"], department=meta["department"], course=meta["course"],
-                subject=meta["course"].split("课程设计")[0],
-                title=meta["title"], shortTitle=meta["shortTitle"], date="2026.12")
+    info = {
+        "name": p["姓名"],
+        "student": student,
+        "group": group,
+        "grade": p["结构重要性等级"],
+        "concrete": p["砼等级"],
+        "main": p["钢筋级别"],
+        "tie": meta["tie"],
+        "life": int(p["设计使用年限"]),
+        "env": p["环境类别"].replace("II", "Ⅱ"),
+        "teacher": meta["指导老师"],
+        "major": meta["学生专业"],
+        "cohort": meta["学生班级"],
+        "week": meta["设计时间"],
+        "className": p["所属班级"],
+        "school": meta["school"],
+        "department": p["所属学院"],
+        "course": meta["course"],
+        "subject": meta["course"].split("课程设计")[0],
+        "title": meta["title"],
+        "shortTitle": meta["shortTitle"],
+        "date": "2026.12",
+    }
     return info, section, loads
 
 
 def signature(data, folder):
     """核对原始输入、演算程序与全量结果，避免手改一处后仍能直接出图。"""
     digest = hashlib.sha256()
-    for name in ("project.py", "design.py", "beam.py"):
+    for name in ("project.py", "design.py", "beam.py", "spatial.py", "inclined.py"):
         digest.update((folder / name).read_text(encoding="utf-8").encode())
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     digest.update(payload.encode())
@@ -136,8 +200,11 @@ def write_data(folder, data):
 def read_data(folder=ROOT):
     data = json.loads((folder / DATA).read_text(encoding="utf-8"))
     source = assignment()
-    if (data["原始资料"] != source or data["项目"] != select(source)[0]
-            or json.loads((folder / SNAPSHOT).read_text(encoding="utf-8")) != source):
+    if (
+        data["原始资料"] != source
+        or data["项目"] != select(source)[0]
+        or json.loads((folder / SNAPSHOT).read_text(encoding="utf-8")) != source
+    ):
         raise ValueError("人员、任务书或题设快照已变化，请重新执行一键复算")
     stamp = data.pop("计算校验码", None)
     if signature(data, folder) != stamp:
@@ -149,29 +216,57 @@ def envelope_factor(u, span):
     return u * (span - u) / (span / 2) ** 2
 
 
-def layer_count(u, primary, physical=False):
-    return primary[0].layer - 1 + sum(u >= (v.tang if physical else v.low) - 1e-8 for v in primary)
-
-
-# 只带上正式稿的依赖，排除草稿、缓存和与课程无关的本机文件。
+DETAIL = "05 梁端及骨架放样详图（A3）.pdf"
 DOCUMENTS = {"01-评分表.typ": SCORE, "02-计算书.typ": BOOK}
-SOURCES = (LAUNCH, *DOCUMENTS, "参数.typ", "版式.typ", "半跨简图.typ",
-           "project.py", "design.py", "beam.py", "drawing.py", "guide.py", "verify.py", "rebuild.py",
-           "test_auto.py", "requirements.txt")
+SOURCES = (
+    LAUNCH,
+    *DOCUMENTS,
+    "参数.typ",
+    "版式.typ",
+    "前置资料.typ",
+    "project.py",
+    "design.py",
+    "beam.py",
+    "spatial.py",
+    "inclined.py",
+    "drawing.py",
+    "sheet.py",
+    "figures.py",
+    "guide.py",
+    "verify.py",
+    "rebuild.py",
+    "test_auto.py",
+    "requirements.txt",
+)
+FIGURES = [
+    "01-geometry",
+    "02-section",
+    "03-shear",
+    "04-bend",
+    "05-anchor",
+    "06-inclined",
+    "07-lifting",
+    "08-camber",
+    "09-node",
+    "10-projection",
+    "11-stress",
+    "12-clearance",
+    "13-wing",
+]
 
 
 def release_files(folder):
     src = folder / ROOT.name
-    files = [folder / name for name in (GUIDE, SCORE, BOOK, MOMENT, PLAN, CAD)]
+    files = [folder / name for name in (GUIDE, SCORE, BOOK, DETAIL)]
+    files += [folder / name for name in (MOMENT, PLAN, CAD, PAPER, BLANK, PLOT)]
     files.extend(src / name for name in (*SOURCES, SNAPSHOT, DATA))
-    figures = {tag for name in SOURCES if name.endswith(".typ")
-               for tag in re.findall(r'#art\("([^"]+)"', (src / name).read_text(encoding="utf-8"))}
-    files.extend(src / "插图" / f"{tag}.pdf" for tag in sorted(figures))
+    files.extend(src / "插图" / f"{tag}.pdf" for tag in FIGURES)
     return {f"课设成果/{path.relative_to(folder).as_posix()}": path for path in files}
 
 
 def check_archive(folder, archive):
     from zipfile import ZipFile
+
     files = release_files(folder)
     with ZipFile(archive) as z:
         if sorted(z.namelist()) != sorted(files):

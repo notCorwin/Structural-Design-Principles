@@ -18,8 +18,8 @@
     rows:(17mm,10mm,9mm,22mm,7mm,35mm,7mm,23mm,7mm,26mm,7mm,12mm,48mm),
     table.cell(stroke:.85pt)[*设计题目*\ #text(size:9.5pt)[（参数）]],
     table.cell(colspan:5,align:left+horizon,stroke:.85pt,inset:(x:3mm,y:1mm))[
-      #text(size:11pt)[*#info.shortTitle*]\
-      安全等级为#info.grade、#info.concrete 混凝土、#info.main 钢筋，参数序号 #info.group
+      #text(size:11pt)[*#info.shortTitle*]#h(4mm)#text(size:10pt)[参数序号 #info.group　 标准跨径 20 m]\
+      安全等级#(info.grade)，#info.concrete 混凝土，#info.main 主筋，#info.tie 箍筋，#info.life 年，#(info.env)类环境
     ],
     [*考查内容*],[*优秀*],[*良好*],[*中等*],[*及格*],[*不及格*],
     table.cell(colspan:6)[请在相应等级栏画（√）],

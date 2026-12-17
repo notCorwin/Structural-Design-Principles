@@ -1,233 +1,339 @@
-"""在隔离目录模拟改题、手误及发布失败。运行 python3 -m unittest -v test_auto。"""
+"""第 2 组原题回归试验。所有破坏性场景仅操作内存副本或临时目录。"""
+
+from __future__ import annotations
+
 import json
-from pathlib import Path
 import shutil
-import subprocess
-import sys
-from tempfile import TemporaryDirectory
 import unittest
+from contextlib import redirect_stdout
+from copy import deepcopy
+from io import StringIO
+from math import isclose
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+import beam
+import project as pr
 import rebuild
-from project import DATA, ROOT, SNAPSHOT, SOURCES, assignment, select
+import spatial
+import verify
 
 
-class Recalculation(unittest.TestCase):
-    def setUp(self):
-        folder = TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        self.src = self.root / "课设成果" / ROOT.name
-        self.src.mkdir(parents=True)
-        for name in SOURCES:
-            shutil.copy2(ROOT/name, self.src/name)
-        self.data = self.src / DATA
-        self.source = assignment()
-        _, self.geometry, self.loads = select(self.source)
-        self.write_input()
+class NumericalTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = pr.read_data()
 
-    def write_input(self):
-        (self.src/SNAPSHOT).write_text(json.dumps(self.source, ensure_ascii=False), encoding="utf-8")
+    def test_published_numbers(self):
+        with redirect_stdout(StringIO()):
+            verify.numbers(self.data)
 
-    def execute(self, *args, expect_error=None):
-        result = subprocess.run([sys.executable, "-B", "-O", *args], cwd=self.src,
-                                capture_output=True, text=True, timeout=30)
-        if expect_error is None:
-            self.assertEqual(result.returncode, 0, result.stderr)
-        else:
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(expect_error, result.stderr)
+    def test_group_2(self):
+        for attr, v in [
+            ("砼等级", "C30"),
+            ("参数序号", "3"),
+            ("主筋等级", "HRB500"),
+            ("设计使用年限", "50"),
+            ("结构重要性等级", "一级"),
+            ("环境类别", "I"),
+        ]:
+            with self.subTest(attr=attr):
+                src = deepcopy(self.data["原始资料"])
+                src["person"][attr if attr != "主筋等级" else "钢筋级别"] = v
+                with self.assertRaises(ValueError):
+                    pr.select(src)
 
-    def calculate(self):
-        self.write_input()
-        self.execute("beam.py")
-        self.execute("verify.py","--numbers")
-        return json.loads(self.data.read_text(encoding="utf-8"))
+    def test_duplicated_or_dropped_row(self):
+        for change in ["duplicate", "drop"]:
+            src = deepcopy(self.data["原始资料"])
+            if change == "duplicate":
+                src["groups"].append(src["groups"][1])
+            else:
+                del src["groups"][1]
+            with self.assertRaises(ValueError):
+                pr.select(src)
 
-    def test_fresh_start_and_changed_load(self):
-        before = self.calculate()
-        self.data.unlink()
-        self.loads[2] = str(float(self.loads[2])-1)
-        after = self.calculate()
-        a,b = [r["题设与组合"] for r in (before,after)]
-        self.assertAlmostEqual(a["Md"]-b["Md"], a["g0"]*a["gammaG"])
-        self.assertAlmostEqual(a["Ms"]-b["Ms"], 1)
-        self.assertLess(after["自动验算"]["crack"]["value"], before["自动验算"]["crack"]["value"])
-        self.assertLess(after["挠度"]["wl"],before["挠度"]["wl"])
+    def test_assignment_partial_files(self):
+        with TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / pr.TASK).write_text("", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                pr.assignment(folder)
 
-    def test_projection_back_calculation(self):
-        db = self.calculate()
-        controls = db["斜截面"]
-        trace = next(r["trace"] for r in controls if r["label"] == "h/2")
-        self.assertEqual(len(trace), 11)
-        self.assertAlmostEqual(trace[0]["C"], 1656.213082, places=5)
-        self.assertAlmostEqual(trace[0]["back"], 527.986918, places=5)
-        self.assertAlmostEqual(trace[1]["t"], 2406.213082, places=5)
-        self.assertEqual([round(r["h0"], 1) for r in trace], [1418.4]*4 + [1402.6]*7)
-        self.assertLess(trace[-3]["m"], 3)
-        self.assertGreater(trace[-2]["m"], 3)
-        # 达到剪跨比上限时，投影已不变，但仍需用新上端回代一次。
-        self.assertEqual(trace[-2]["C"], trace[-1]["C"])
-        self.assertAlmostEqual(trace[-2]["back"], 748.51672, places=5)
-        self.assertAlmostEqual(trace[-1]["C"], 2524.68)
-        for r in controls:
-            self.assertAlmostEqual(r["trace"][-1]["back"], r["s"])
+    def test_json_and_snapshot_edits(self):
+        with TemporaryDirectory() as name:
+            folder = Path(name)
+            for item in (*pr.SOURCES, pr.SNAPSHOT, pr.DATA):
+                shutil.copy2(pr.ROOT / item, folder / item)
+            pr.read_data(folder)
+            for item in (pr.DATA, pr.SNAPSHOT, "beam.py"):
+                path = folder / item
+                old = path.read_bytes()
+                if item.endswith(".json"):
+                    payload = json.loads(old)
+                    if item == pr.DATA:
+                        payload["A"]["f"]["sec"][0]["Mu"] += 0.001
+                    else:
+                        payload["groups"][1][2] = "1199.25"
+                    path.write_text(json.dumps(payload), encoding="utf-8")
+                else:
+                    path.write_bytes(old + b"\n")
+                with self.assertRaises(ValueError):
+                    pr.read_data(folder)
+                path.write_bytes(old)
 
-    def test_projection_and_stirrup_changes(self):
-        # 回归工况覆盖投影方程慢收敛、截断系数切换和变箍分界移动。
-        self.loads[2:8] = ["1052.83","139.25","963.47","808.60","489.25","131.81"]
-        lower = self.calculate()
-        self.assertLess(lower["斜截面"][0]["m"],lower["计算系数"]["m_cap"])
-        self.assertTrue(lower["斜截面"][0]["trace"][-1]["bisected"])
-        self.loads[6] = "556.25"
-        # 原先试验的高剪力工况越过 2Φ6 能力。先验证会被拒绝，再用增配箍筋的工况。
-        self.write_input()
-        self.execute("beam.py",expect_error="各排斜筋最小面积余量")
-        self.execute("-c","import design; design.rule.shear_share=.99; import beam; beam.save()")
-        self.execute("verify.py","--numbers")
-        higher=json.loads(self.data.read_text(encoding="utf-8"))
-        self.assertLess(higher["抗剪设计"]["sv2"],lower["抗剪设计"]["sv2"])
-        from design import stirrup_plan
-        def transition(V):
-            return stirrup_plan(start=-150,half=9800,h=1500,max_pitch=160,
-                                shear=lambda s:V-(V-131.81)*s/9800,
-                                resistance=lambda pitch:479.22*(150/pitch)**0.5)[2]
-        self.assertGreater(transition(556.25),transition(489.25))
-        self.assertGreater(len(higher["箍筋站位"]),len(lower["箍筋站位"]))
-        self.assertGreater(higher["数量"]["总kg"],lower["数量"]["总kg"])
+    def test_independent_detects_edited_results(self):
+        mutations = [
+            ("A", "p", "Md"),
+            ("A", "s", "checks", 0, "vsb"),
+            ("A", "s", "checks", 0, "hits", 0, "u"),
+            ("A", "s", "checks", 0, "trace", 0, "res"),
+            ("A", "j", "samples", 1, "n"),
+            ("A", "j", "samples", 2, "mr"),
+            ("A", "j", "samples", -1, "trueX"),
+            ("A", "j", "samples", -1, "trueMr"),
+            ("A", "j", "straight3"),
+            ("A", "j", "intervals", 1, "gap"),
+            ("A", "node", "C"),
+            ("A", "c", "rows", 4, "real", "Icr"),
+            ("A", "c", "neg", "x"),
+            ("A", "f", "widths", 4, "w"),
+            ("A", "w", "B"),
+            ("A", "w", "cases", 0, "parts", 2, "inc"),
+            ("A", "w", "table", 3, "v"),
+            ("g", "steel", "rows", 2, "length"),
+            ("g", "steel", "total"),
+            ("g", "ties", 4),
+            ("g", "turns", 9),
+            ("g", "seams", "totalMetres"),
+            ("g", "seams", "short", 1, "centers", 2),
+            ("g", "seams", "short", 2, "height"),
+            ("g", "seams", "gap"),
+            ("g", "bends", 0, "T"),
+            ("g", "bends", 3, "U"),
+            ("g", "wingX", 4),
+            ("g", "u13"),
+            ("g", "ytie"),
+            ("g", "waist", 2),
+            ("A", "det", "zs", 3),
+            ("A", "det", "deck", "supportGap"),
+            ("A", "det", "deck", "arcFoot"),
+            ("A", "det", "deck", "arcGap"),
+            ("A", "det", "deck", "count"),
+            ("A", "det", "deck", "rho"),
+            ("A", "spatial", "probe", "axes", 3),
+            ("A", "spatial", "probe", "step"),
+            ("A", "spatial", "probe", "clear"),
+            ("A", "spatial", "probe", "minRadius"),
+            ("A", "spatial", "minCover"),
+            ("A", "spatial", "hookGap"),
+            ("A", "spatial", "pairs", "N8-N8", 0),
+            ("A", "spatial", "covers", 10, "c"),
+            ("A", "spatial", "weld", "net"),
+            ("A", "spatial", "weld", "groups", "横锚长缝", "gap"),
+            ("A", "spatial", "weld", "mutual"),
+            ("A", "spatial", "upper", "u"),
+            ("A", "spatial", "upper", "gap"),
+        ]
+        for path in mutations:
+            with self.subTest(path=path):
+                data = deepcopy(self.data)
+                target = data
+                for key in path[:-1]:
+                    target = target[key]
+                k = path[-1]
+                target[k] = target[k] * 1.01 + 0.2
+                with self.assertRaises(ValueError), redirect_stdout(StringIO()):
+                    verify.numbers(data)
 
-    def test_lift_overhang_and_top_layers(self):
-        base = self.calculate()
-        neg = base["起吊负弯矩"]
-        self.assertAlmostEqual(neg["M"], -0.26687232)
-        self.assertAlmostEqual(neg["sc"], .0073818762)
-        self.assertAlmostEqual(neg["ss"], .2024613497)  # N9
-        self.assertAlmostEqual(neg["sb"], .2068477824)  # N13，同曲率
-        self.assertEqual(base["自动验算"]["steel"]["value"], base["起吊正弯矩"][-1]["sb"])
-        # 仅改变吊点至梁端的距离，截面参数不变，弯矩和应力按悬臂长度平方变化。
-        self.execute("-c", "import design; design.layout.lift=200.; import beam; beam.save()")
-        self.execute("verify.py", "--numbers")
-        changed = json.loads(self.data.read_text(encoding="utf-8"))["起吊负弯矩"]
-        for key in ("x", "I", "z9", "h13", "nAs", "Mcr_top"):
-            self.assertEqual(changed[key], neg[key])
-        for key in ("M", "sc", "ss", "sb"):
-            self.assertAlmostEqual(changed[key] / neg[key], (200/180)**2)
+    def test_design_inputs(self):
+        for key, value in [("gamma", 1.1), ("grade", "C30"), ("edge", 81), ("name", "三级")]:
+            copy = deepcopy(self.data)
+            copy["A"]["p"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify.numbers(copy)
 
-    def test_lift_anchor_and_3d_clearance_limits(self):
-        db=self.calculate()
-        self.assertAlmostEqual(db["起吊主拉"]["zero"],181.653200667)
-        self.assertAlmostEqual(db["起吊主拉"]["margin"],47.368011995)
-        self.assertEqual([a["factor"] for a in db["端部锚固"]],[20,10,10,10,10,10])
-        self.assertAlmostEqual(db["端部锚固"][0]["tip"],33.90454557)
-        self.assertAlmostEqual(db["剪力分配"][0]["need"],52.78529528)
-        self.assertAlmostEqual(db["剪力分配"][0]["have"],56.54866776)
-        self.assertGreater(db["自动验算"]["hook_clear"]["value"], 1.5)
-        self.assertGreater(db["自动验算"]["upturn_tie"]["value"], 2.0)
-        before=self.data.read_bytes()
-        for change,error in [("layout.lift=226.40","N3 上直段端头到吊装弯矩零点"),
-                             ("layout.lift=400.","弯筋上端直段最小锚固余量"),
-                             ("layout.z7=27.3","N7 上端与 N1、N2 竖直段端部外径包络余量"),
-                             ("layout.upper7=119.","弯筋上端直段最小锚固余量"),
-                             ("layout.upper7=130.","弯筋端头距梁端最小值"),
-                             ("layout.lower7=119.","专设斜筋下直段最小锚固余量"),
-                             ("rule.shear_share=.95","各排斜筋最小面积余量")]:
+    def test_checklist_integrity(self):
+        for change in ("drop", "duplicate", "fraction", "equality", "direction", "unit"):
             with self.subTest(change=change):
-                self.execute("-c",f"import design; design.{change}; import beam; beam.save()",expect_error=error)
-                self.assertEqual(before,self.data.read_bytes())
-        self.execute("-c","import design; design.layout.lift=226.39; import beam; beam.save()")
-        self.execute("verify.py","--numbers")
+                data = deepcopy(self.data)
+                rows = data["A"]["checks"]
+                support = next(r for r in rows if r["name"] == "支点通过根数")
+                hook = next(r for r in rows if r["name"] == "箍钩内径余量")
+                if change == "drop":
+                    rows.pop()
+                elif change == "duplicate":
+                    rows[-1] = deepcopy(rows[0])
+                elif change == "fraction":
+                    support["limit"] = 2.4
+                elif change == "equality":
+                    hook["value"] = hook["limit"]
+                elif change == "direction":
+                    hook["op"] = "≥"
+                else:
+                    support["unit"] = "mm"
+                with self.assertRaises(ValueError), redirect_stdout(StringIO()):
+                    verify.numbers(data)
 
-    def test_optional_and_out_of_range_positions(self):
-        for first in (None, 1000000):
-            with self.subTest(first=first):
-                self.execute("-c", "import design; design.layout.lower_targets="
-                             f"({first},None,None,None); design.layout.aux_upper=None; "
-                             "import beam; beam.save()")
-                self.execute("verify.py","--numbers")
-                db=json.loads(self.data.read_text(encoding="utf-8"))
-                for row in db["弯点范围"]:
-                    self.assertLessEqual(row["lower"],row["station"])
-                    self.assertLessEqual(row["station"],row["upper"])
-                self.assertTrue(db["自动验算"]["nominal"]["ok"])
+    def test_anchorage_and_flange(self):
+        a = self.data["A"]
+        j = a["j"]
+        self.assertEqual(j["stations"][0]["proj"], 0.0)
+        self.assertAlmostEqual(j["straight3"], 779.841057, 5)
+        for r in j["samples"][:-1]:
+            self.assertAlmostEqual(r["mr"], r["trueMr"])
+        r = j["samples"][-1]
+        self.assertGreater(r["trueX"], r["x"])
+        self.assertLess(r["trueMr"], r["mr"])
+        self.assertGreater(r["trueMr"], r["m"])
 
-    def test_end_clearance_and_crack_control(self):
-        db = self.calculate()
-        main = next(r for r in db["弯筋"] if r["id"] == "N3")
-        self.assertEqual(main["low"], 1740)
-        self.assertAlmostEqual(main["start"], 49.02121266)
-        self.assertAlmostEqual(db["自动验算"]["end_gap"]["value"], 3.984233716)
-        for key in ("crack", "nominal"):
-            self.assertEqual(db["控制值"][key]["u"], main["tang"])
-        # 原位置使上弯弧与端头的外径包络重叠。按整步调整后，最近点在 N7 的斜直段上。
-        self.execute("-c", "import design; design.layout.lower_targets="
-                     "(1720, *design.layout.lower_targets[1:]); import beam; beam.save()")
-        self.execute("verify.py", "--numbers")
-        changed = json.loads(self.data.read_text(encoding="utf-8"))
-        limit = changed["弯点范围"][0]
-        self.assertGreater(limit["lower"], 1720)
-        self.assertEqual(limit["station"], 1730)
-        self.assertAlmostEqual(changed["自动验算"]["end_gap"]["value"], .0634556094)
+    def test_strip_edges(self):
+        # 只在越过左端钢筋后减少，右端新增钢筋应同时计入。
+        self.assertEqual(beam.strip_count([0, 1000], 0, 1000), 1)
+        self.assertEqual(beam.strip_count([0, 1000], 0, 1001), 1)
+        self.assertEqual(beam.strip_count([0, 1000.01], 0, 1001), 0)
+        self.assertEqual(beam.strip_count([0, 500, 999, 1499], 0, 1500), 2)
+        with self.assertRaises(ValueError):
+            beam.strip_count([1, 1], 0, 1500)
 
-    def test_no_room_for_end_preserves_results(self):
-        self.calculate()
-        before = self.data.read_bytes()
-        # 延长上直段，令避让所需的下折点越过裂缝控制上界。
-        self.execute("-c", "import design; design.rule.top_leg=13; import beam; beam.save()",
-                     expect_error="N3 与 N7 梁端外径包络无法避让")
-        self.assertEqual(before, self.data.read_bytes())
+    def test_support_mesh_and_strip(self):
+        x = beam.d.wing_x
+        self.assertEqual(beam.strip_count(x, -180, 19780), 9)
+        with patch.object(beam.d, "wing_x", [u for u in x if u != 100]):
+            det = beam.details(beam.loads())
+        self.assertEqual(det["cross"], 300)
+        self.assertEqual(det["deck"]["count"], 8)
+        with patch.object(beam.d, "u13", -62):
+            det = beam.details(beam.loads())
+        self.assertLess(det["deck"]["supportGap"], 30)
 
-    def test_tampered_or_stale_numbers(self):
-        result = self.calculate()
-        result["钢筋"][0]["kg"] += 1
-        self.data.write_text(json.dumps(result,ensure_ascii=False),encoding="utf-8")
-        self.execute("verify.py","--numbers",expect_error="计算程序或结果已变化")
-        self.calculate()
-        self.source["person"]["姓名"] += "甲"
-        self.write_input()
-        self.execute("verify.py","--numbers",expect_error="题设快照已变化")
+    def test_probe_does_not_pass_through_new_bar(self):
+        probe = spatial.probe_access()
+        self.assertEqual(probe["axes"][:4], [-56, 31, 121, 180])
+        self.assertEqual(probe["axes"][-1], 19656)
+        self.assertEqual(probe["axes"][104:106], [9750, 9860])
+        self.assertAlmostEqual(probe["clear"], 3.05)
+        with patch.object(beam.d, "wing_x", sorted([*beam.d.wing_x, 121])):
+            other = spatial.probe_access()
+            self.assertNotIn(121, other["axes"])
+            self.assertLess(len(other["axes"]), len(probe["axes"]))
+        with patch.object(beam.d, "z", 30), self.assertRaises(ValueError):
+            spatial.probe_access()
 
-    def test_invalid_design_preserves_results(self):
-        self.calculate()
-        before = self.data.read_bytes()
-        self.loads[2] = str(float(self.loads[2])*10)
-        self.write_input()
-        self.execute("beam.py",expect_error="没有兼顾")
-        self.assertEqual(before,self.data.read_bytes())
+    def test_crack_unrounded(self):
+        w = self.data["A"]["f"]["trial"][1]["w"]
+        self.assertEqual(round(w, 2), 0.2)
+        self.assertGreater(w, 0.2)
+        self.assertFalse(self.data["A"]["f"]["trial"][1]["ok"])
 
-    def test_single_source_and_wysiwyg_fields(self):
-        db = self.calculate()
-        self.assertEqual(db["项目"]["school"], self.source["meta"]["school"])
-        self.assertEqual(db["项目"]["department"], self.source["meta"]["department"])
-        self.assertAlmostEqual(db["构造"]["d7_max"], 6.365701134, places=6)
-        self.assertEqual(db["挠度"]["quarter_factor"], 0.75)
-        self.assertEqual(db["题设与组合"]["gammaL"], 1.0)
-        self.assertGreaterEqual(len(db["起吊弯矩曲线"]["full"]), 200)
-        self.assertGreaterEqual(len(db["起吊弯矩曲线"]["end"]), 100)
-        # 校验由同一数据动态生成的说明与核查记录包含当前校验码及实算值
-        import guide as guide_mod
-        rec = guide_mod.audit_record(db, self.src)
-        self.assertIn(f"{db['起吊主拉']['zero']:.2f} mm", rec)
-        self.assertIn(f"{db['构造']['d7_max']:.2f}", rec)
+    def test_midspan_projection_limit(self):
+        self.assertIsNone(beam.meet(2855, 2854.4665))
+        self.assertEqual(beam.meet(2854.4665, 2854.4665), 9800)
+        for row in self.data["A"]["s"]["checks"]:
+            self.assertAlmostEqual(row["C"], 1.8 * row["h0"])
 
-    def test_publish_rollback(self):
-        target = self.src.parent
-        stage = self.root/"temporary"
-        stage.mkdir()
-        archive = self.root/"old.zip"
-        package = self.root/"new.zip"
-        archive.write_bytes(b"original package")
-        package.write_bytes(b"new package")
-        (target/"one").write_bytes(b"original document")
-        files = {name:stage/name for name in ("one","two")}
-        for file in files.values():
-            file.write_bytes(b"new document")
-        with patch.object(rebuild,"release_files",return_value=files), \
-             patch.object(rebuild,"check_archive",side_effect=ValueError("模拟发布后核对失败")), \
-             self.assertRaisesRegex(ValueError,"模拟发布"):
-            rebuild.publish(stage,package,target,archive)
-        self.assertEqual(archive.read_bytes(),b"original package")
-        self.assertEqual((target/"one").read_bytes(),b"original document")
-        self.assertFalse((target/"two").exists())
+    def test_heel_and_change(self):
+        starts = [r["s"] for r in self.data["A"]["s"]["checks"]]
+        self.assertEqual(len(starts), 10)
+        self.assertIn(750, starts)
+        self.assertIn(2300, starts)
+        v = self.data["A"]["s"]["checks"][0]
+        self.assertTrue(0 < v["vsb"] < v["graphic"])
+        self.assertAlmostEqual(v["vsb"], 46.0138972, 6)
+
+    def test_mirror_length(self):
+        for i in range(1, 8):
+            for s in (-1, 1):
+                pts = spatial.main(i, s, 0.5, True)
+                for (x, y, z), (X, Y, Z) in zip(pts, reversed(pts)):
+                    self.assertTrue(
+                        all(isclose(a, b, abs_tol=1.0e-8) for a, b in [(x + X, 19600), (y, Y), (z, Z)])
+                    )
+
+    def test_alternating_hooks(self):
+        from math import radians, sin, sqrt
+
+        shifted = (22.5 + (22.5 + 48) / sqrt(2)) * sin(radians(18))
+        for j, u in enumerate(verify.ties, 1):
+            bar = spatial.hoop(u, 2.5)
+            fixed, tilt = (bar[0], bar[-1]) if j % 2 else (bar[-1], bar[0])
+            self.assertAlmostEqual(fixed[0], u)
+            self.assertAlmostEqual(tilt[0], u + (1 if j <= 92 else -1) * shifted)
+            self.assertAlmostEqual(tilt[1], fixed[1])
+        self.assertEqual(verify.ties[91], 9800)
+
+    def test_seam_lines(self):
+        from design import seam_paths
+
+        axes = list(seam_paths())
+        wanted = verify.weld_axes(self.data["g"])
+        self.assertEqual(len(axes), 200)
+        for (k, s, p, q), (kind, pair, u, v) in zip(sorted(axes), sorted(wanted), strict=True):
+            self.assertEqual((kind, pair), (k, s))
+            for a, b in zip((*p, *q), (*u, *v), strict=True):
+                self.assertAlmostEqual(a, b)
+
+    def test_segment_distance_in_3d(self):
+        for pair, gap in [
+            (((1, 1, 1), (1, -1, 1)), 1),
+            (((1, 1, 1), (1, -1, -1)), 0),
+            (((3, 0, 0), (4, 0, 0)), 1),
+            (((-2, 2, 0), (3, 2, 0)), 4),
+            (((4, 2, 1), (4, 4, 0)), 9),
+        ]:
+            self.assertAlmostEqual(spatial.seg2((0, 0, 0), (2, 0, 0), *pair), gap)
+            self.assertAlmostEqual(spatial.seg2(*pair, (0, 0, 0), (2, 0, 0)), gap)
+
+    def test_segment_against_weld_box(self):
+        box = [(-2, 2), (-3, 3), (-4, 4)]
+        for p, q, answer in [
+            ((-5, 0, 0), (5, 0, 0), 0),
+            ((-5, 3, 4), (5, 3, 4), 0),
+            ((-5, 4, 6), (5, 4, 6), 5),
+            ((-6, -3, 0), (-4, -5, 0), 8),
+            ((5, 6, 8), (5, 6, 8), 34),
+            ((2.5, -1, 1), (3.5, 1, 1), 0.25),
+        ]:
+            self.assertAlmostEqual(spatial.segment_box2(p, q, box), answer)
+            self.assertAlmostEqual(spatial.segment_box2(q, p, box), answer)
+
+    def test_weld_obstruction(self):
+        # 将一道箍肢朝骨架内移 1 mm，三个方向的交叠会被检出。
+        box = [(447.5, 527.5), (1416.1, 1444.1), (-57, -21)]
+        for z, expected in ((-61.5, 0.5), (-60.5, -0.5)):
+            tree = spatial.Tree([(460, 82, z), (460, 1448, z)])
+            self.assertAlmostEqual(spatial.tree_box2(tree, box, 1e6) ** 0.5 - 4, expected)
+
+    def test_publish_rolls_back(self):
+        with TemporaryDirectory() as name:
+            parent = Path(name)
+            stage = parent / "stage"
+            target = parent / "published"
+            stage.mkdir()
+            target.mkdir()
+            (target / pr.GUIDE).write_bytes(b"kept")
+            (stage / pr.GUIDE).write_bytes(b"candidate")
+            fake = parent / "fake.zip"
+            fake.write_bytes(b"test")
+            # 模拟发布后最后一步校验失败。
+            with (
+                patch.object(rebuild, "release_files", return_value={"test": stage / pr.GUIDE}),
+                patch.object(rebuild, "check_archive", side_effect=ValueError("test")),
+                self.assertRaises(ValueError),
+            ):
+                rebuild.publish(stage, fake, target, parent / "new.zip")
+            self.assertEqual((target / pr.GUIDE).read_bytes(), b"kept")
+            self.assertFalse((parent / "new.zip").exists())
+
+    def test_alternate_output_never_overwrites(self):
+        with (
+            patch.object(rebuild.sys, "argv", ["rebuild.py", "--out", str(pr.ROOT.parent)]),
+            patch("shutil.which", return_value="typst"),
+            patch("sys.stderr", StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            rebuild.main()
 
 
 if __name__ == "__main__":

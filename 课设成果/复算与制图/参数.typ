@@ -1,28 +1,15 @@
-#let data=json("校核与坐标.json")
+#let data = json("校核与坐标.json")
+#let info = data.at("项目")
+#let src = data.at("原始资料")
+#let g = data.g
+#let A = data.A
+#let P = A.p
+#let sa = A.f.sec.last()
 #let code1="https://xxgk.mot.gov.cn/jigou/glj/202006/P020230330561291441977.pdf"
-#let code2="https://xxgk.mot.gov.cn/jigou/glj/202006/P020240327350422059754.pdf"
-#let info=data.at("项目")
-#let geo=data.at("几何")
-#let mat=data.at("材料")
-#let bar=data.at("构造")
-#let load=data.at("题设与组合")
-#let flex=data.at("正截面")
-#let middle=flex.values().last()
-#let support=flex.values().first()
-#let shear=data.at("抗剪设计")
-#let detail=data.at("保护层与净距")
-#let hoist=data.at("起吊主拉")
-#let defl=data.at("挠度")
-#let steel-spec(n,d:bar.d)=str(n)+"Φ"+str(int(d))
-
-// 自动判定只用未舍入的数。计算未通过时，禁止排出带有合格结论的正式稿。
-#let coef=data.at("计算系数")
-#let scheme=data.at("布置选择")
-#let ctrl=data.at("控制值")
-#let checks=data.at("自动验算")
-#let pick=data.at("选筋")
-#assert(checks.len()>0 and checks.values().all(r=>r.ok), message:"验算未通过，请复算后再排版")
-#let cmp(x,y)=if x > y {$>$}else if x < y {$<$}else{$=$}
-#let pass-text(test)=if test.ok {"满足"}else{"不满足"}
-#let layout-name=if scheme.columns==2 {"两列"}else{str(scheme.columns)+"列"}
-#let stack=layout-name+numbering("一",middle.k)+"层"
+#let code2="https://xxgk.mot.gov.cn/2020/jigou/glj/202006/P020240327350422059754.pdf"
+#let code3="https://xxgk.mot.gov.cn/2020/jigou/glj/202006/P020230628577830212881.pdf"
+#let code4="https://xxgk.mot.gov.cn/2020/jigou/glj/202006/P020200623699149151377.pdf"
+#let code5="https://xxgk.mot.gov.cn/2020/jigou/glj/202006/P020200630665628060420.pdf"
+#let code6="https://xxgk.mot.gov.cn/jigou/glj/202006/P020200623699555118073.pdf"
+#assert(A.checks.len()>0 and A.checks.all(q=>q.ok),message:"计算有超限项，停止排版")
+#assert(info.group==2 and P.name=="二级" and P.grade=="C35" and P.edge==80 and P.gamma==1.0,message:"本图文仅适用于第 2 组设计参数")

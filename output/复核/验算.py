@@ -1,7 +1,7 @@
 """N7 共面折返候选方案专项复算。Python 3.10+，仅用标准库。
 
-在课设目录运行 python3 -B output/复核/验算.py。读取原始任务与经校验的布置，
-只向本文件所在目录写出数值。与正式版的 N7、N8 计算和出图流程相互独立。
+在课设目录运行 python3 -B output/复核/验算.py。读取原始任务与归档的旧版布置，
+只向本文件所在目录写出数值。只用于追溯旧版 N7 候选方案，不参与现行成稿。
 单位为 mm、MPa、kN、kN·m。y 自梁顶向下，u 自左支座向跨中，右端镜像。
 """
 import json
@@ -18,7 +18,7 @@ sys.path.insert(0, str(BASE))
 import project
 
 # 任务书与校验码必须配套。仅复用不变的题设、材料和原稿基本布置。
-ref = project.read_data()
+ref = json.loads((HERE / "旧版基准.json").read_text(encoding="utf-8"))
 info, geom, loads = project.select(project.assignment())
 a0, p, mat = ref["构造"], ref["题设与组合"], ref["材料"]
 L0, L = (round(float(v)*1000) for v in geom[1:3])
@@ -642,7 +642,7 @@ def deflection(width):
 
 def run():
     data=dict(对象="每端 2Φ8 HRB400 同面向跨中折返，取消 N8，ξ=1.0，仅供课设方案审查",
-              原布置校验码=json.loads((BASE/project.DATA).read_text(encoding="utf-8"))["计算校验码"],
+              原布置校验码=ref["计算校验码"],
               参数=info,几何=ref["几何"],材料=mat,组合=dict(Md=Mu0,Ms=Ms,Ml=Ml,C2=c2,V0=V0,VH=VH),
               构造=dict(N7=n7,主弯筋=bars,主筋轴线=Y,架立筋轴线=y9,箍筋站位=ties),
               名义间隙=clearances(),折弯锚固焊接=detail(),局部拉压杆条件复核=local_nodes(),
