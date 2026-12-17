@@ -14,11 +14,9 @@ SCORE = "01 课程设计评分表.pdf"
 BOOK = "02 设计计算书.pdf"
 MOMENT = "03 弯矩包络图与抵抗弯矩图（4开）.pdf"
 PLAN = "04 主梁配筋图（A3）.pdf"
-PLAN_A1 = "04 主梁配筋图（A1）.pdf"
 CAD = "04 主梁配筋图（可编辑）.dxf"
 MOMENT_SIZE = (500, 350)  # 横向 4 开整张米格纸，单位 mm
 PLAN_SIZE = (420, 297)    # A3 纸空间和 PDF 共用
-PLAN_A1_SIZE = (841, 594) # A1 纸空间和 PDF 共用
 TASK = "钢筋混凝土简支T梁主梁设计任务书.md"
 SLIDES = "结构设计原理课程设计.md"
 AUDIT = "课设成果核查记录.md"
@@ -164,7 +162,7 @@ SOURCES = (LAUNCH, *DOCUMENTS, "参数.typ", "版式.typ", "半跨简图.typ",
 
 def release_files(folder):
     src = folder / ROOT.name
-    files = [folder / name for name in (GUIDE, SCORE, BOOK, MOMENT, PLAN, PLAN_A1, CAD)]
+    files = [folder / name for name in (GUIDE, SCORE, BOOK, MOMENT, PLAN, CAD)]
     files.extend(src / name for name in (*SOURCES, SNAPSHOT, DATA))
     figures = {tag for name in SOURCES if name.endswith(".typ")
                for tag in re.findall(r'#art\("([^"]+)"', (src / name).read_text(encoding="utf-8"))}

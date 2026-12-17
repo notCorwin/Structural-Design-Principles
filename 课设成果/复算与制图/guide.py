@@ -3,8 +3,8 @@ import re
 from pathlib import Path
 from types import SimpleNamespace
 
-from project import (BOOK, CAD, DATA, MOMENT, PLAN, PLAN_A1, SCORE, TASK, SLIDES, SNAPSHOT, LAUNCH,
-                     MOMENT_SIZE, PLAN_SIZE, PLAN_A1_SIZE, ROOT, release_files, signature)
+from project import (BOOK, CAD, DATA, MOMENT, PLAN, SCORE, TASK, SLIDES, SNAPSHOT, LAUNCH,
+                     MOMENT_SIZE, PLAN_SIZE, ROOT, release_files, signature)
 
 
 def book_layout(book_pdf=None):
@@ -109,13 +109,12 @@ def guide(data, book_pdf=None):
 | [01 课程设计评分表](<{SCORE}>) | A4 竖向，1 页 | 姓名、学号、题目和参数已填，评分和签名留空。 |
 | [02 设计计算书](<{BOOK}>) | A4 竖向，{L.total} 页 | 第 {L.body}～{L.total} 页为正文 01～{L.body_count:02d}，含总结和参考文献。自行复算并手写，草图用铅笔。 |
 | [03 弯矩包络图与抵抗弯矩图](<{MOMENT}>) | 4 开横向，{width} × {height} mm | M-01。按第 3.2～3.4 节在 4 开米格纸上用铅笔绘图。上方骨架和下方弯矩图共用里程。 |
-| [04 主梁配筋图（A3）](<{PLAN}>) | A3 横向，{PLAN_SIZE[0]} × {PLAN_SIZE[1]} mm | S-01（课设提交版）。按 GB A3 图框（25/5/5/5）与工程黑白线宽绘制，主体（模板与纵剖面、弯起骨架、N1～N8 大样及三处横断面）统一 1∶50 并严格“长对正、高平齐”，配 1∶10 下缘排列详图、N10/直筋大样、9 列钢筋明细表、设计说明及右下角标准标题栏。 |
-| [04 主梁配筋图（A1）](<{PLAN_A1}>) | A1 横向，{PLAN_A1_SIZE[0]} × {PLAN_A1_SIZE[1]} mm | S-01（大图深化版）。按 GB A1 图框（25/10/10/10）绘制，主体统一 1∶25（与 M-01 横向比例一致）并严格“长对正、高平齐”，增配 1∶10 梁端支座锚固局部详图（竖向截断）、1∶20 实比例 N10 U 箍大样及预拱度放样表，适合大图出图与折叠装订。 |
-| [04 可编辑 CAD 图](<{CAD}>) | DXF R2013 | 含 `S-01 A3`（默认打开，1∶1 打印）与 `S-01 A1`（1∶1 打印）双打印布局，及完整 1∶1 毫米模型空间（`TBEAM_MM` 标注样式，`dimlfac=1.0`），全部关联尺寸标注、原生 CENTER2/DASHED2 线型、标准图层且零 WIPEOUT。中文样式 CHINESE 使用 simhei.ttf。 |
+| [04 主梁配筋图](<{PLAN}>) | A3 横向，{PLAN_SIZE[0]} × {PLAN_SIZE[1]} mm | S-01。按 GB A3 图框（25/5/5/5）与工程黑白线宽绘制，主体（模板与纵剖面、弯起骨架、N1～N8 大样及三处横断面）统一 1∶50 严格“长对正、高平齐”，配 1∶10 下缘局部详图、N10/直筋大样、精排 9 列钢筋明细表、精简 4 条设计说明及右下角标准标题栏。 |
+| [04 可编辑 CAD 图](<{CAD}>) | DXF R2013 | 默认打开 `S-01 A3` 打印布局（1∶1），含关联尺寸标注、原生 CENTER2/DASHED2 线型、标准图层且零 WIPEOUT；模型空间保留完整 1∶1 毫米可编辑图纸（`TBEAM_MM` 标注样式，`dimlfac=1.0`）。中文样式 CHINESE 使用 simhei.ttf。 |
 
 **打印按实际大小（100%），关闭“适应纸张”。** M-01 横向纸张与网格均为 {width} × {height} mm。小格 1 mm，大格 10 mm，横向 {width//10} 大格、纵向 {height//10} 大格。上边和左边的红色刻度从纸张左上角起算，单位为 mm。若打印机需要留白，请用更大的纸按 100% 居中打印，沿网格外缘裁切。
 
-先量 M-01 下方标尺的 0 至 100 刻度，再纵向量 10 个大格，两者都应为 100 mm。支座至跨中应为 {g.H/g.xscale:g} mm，梁高 {g.h/g.xscale:g} mm。S-01 A3（1∶50）左半梁长应为 {g.L0/100:g} mm、梁高 {g.h/50:g} mm；A1（1∶25）左半梁长应为 {g.L0/50:g} mm、梁高 {g.h/25:g} mm。若量测不符，先检查打印缩放。
+先量 M-01 下方标尺的 0 至 100 刻度，再纵向量 10 个大格，两者都应为 100 mm。支座至跨中应为 {g.H/g.xscale:g} mm，梁高 {g.h/g.xscale:g} mm。S-01（1∶50）左半梁长应为 {g.L0/100:g} mm、梁高 {g.h/50:g} mm。若量测不符，先检查打印缩放。
 
 ## 一片主梁核对表
 
@@ -191,7 +190,6 @@ def audit_record(data, folder=ROOT, book_pdf=None):
     year, month = p.date.split(".")
     width, height = MOMENT_SIZE
     s01_w, s01_h = PLAN_SIZE
-    a1_w, a1_h = PLAN_A1_SIZE
     n7_need = next(r["need"] for r in data["剪力分配"] if r["id"] == "N7")
     n7_have = next(r["have"] for r in data["剪力分配"] if r["id"] == "N7")
     L = book_layout(book_pdf if book_pdf is not None else folder.parent / BOOK)
@@ -210,7 +208,7 @@ def audit_record(data, folder=ROOT, book_pdf=None):
         p_7 = L.pdf_range("7")
         p_7_start = L.pdf_span("7")[0]
         body_start_note = f"第 {L.body} 页、页脚 01 开始。** 第 1～2 页为封面和目录（不含前置任务书和指导书）"
-        all_pages = f"{L.total + 4} 页"
+        all_pages = f"{L.total + 3} 页"
     else:
         s31_p = s82_p = p_12_start = p_4_start = p_56_start = p_7_start = 1
         p_front = p_ch8 = p_12 = p_3 = p_4 = p_56 = p_7 = "详见计算书"
@@ -276,15 +274,15 @@ def audit_record(data, folder=ROOT, book_pdf=None):
 | 裂缝、挠度、预拱度 | [{p_56}](<课设成果/{BOOK}#page={p_56_start}>) | 两种保护层算法分别为 {checks['crack']['value']:.5f}、{checks['nominal']['value']:.5f} mm（≤ {coef.crack_max:.2f} mm）。活载长期挠度 {df['wq']:.3f} mm（≤ {df['limit']:.3f} mm）。跨中上拱 {df['adopt']:.1f} mm，四分点 {df['quarter']:.1f} mm。 |
 | 材料表与净量 | [{p_7}](<课设成果/{BOOK}#page={p_7_start}>)、S-01 明细表 | {len(data['钢筋'])} 个编号、{len(amount['分规格'])} 种规格，{p.main} 为 {mass[p.main]:.2f} kg，{p.tie} 为 {mass[p.tie]:.2f} kg，合计 {amount['总kg']:.2f} kg。混凝土 {amount['混凝土m3']:.5f} m³。单长公式 $L_7$、$L_8$ 已分列，表格单位质量取 6 位小数与 $g_d$ 一致，使总长与质量逐行闭合。 |
 | 米格纸图 | [03，M-01](<课设成果/{MOMENT}>) | {width} × {height} mm，1 mm 方格。弯起钢筋、弯矩包络与抵抗弯矩三者共用里程。半跨 {g.H/g.xscale:g} mm，梁高 {g.h/g.xscale:g} mm。 |
-| 一片梁配筋图 | [04 A3](<课设成果/{PLAN}>)、[04 A1](<课设成果/{PLAN_A1}>) | 双图幅同步出图：**A3 版**（{s01_w} × {s01_h} mm，GB 25/5/5/5 图框）主体（模板与纵剖面、弯起骨架、N1～N8 大样及三处横断面）统一 **1∶50** 严格“长对正、高平齐” + 1∶10 下缘详图；**A1 版**（{a1_w} × {a1_h} mm，GB 25/10/10/10 图框）主体统一 **1∶25** 严格“长对正、高平齐” + 1∶10 下缘与梁端支座锚固局部详图 + 1∶20 N10 U 箍大样 + 预拱度放样表。DXF 同时提供 1∶1 模型及 `S-01 A3` / `S-01 A1` 双打印布局，全部关联标注已核对且零 WIPEOUT。 |
+| 一片梁配筋图 | [04，S-01](<课设成果/{PLAN}>) | 3 号图纸 A3（{s01_w} × {s01_h} mm，GB 25/5/5/5 图框、工程黑白线宽、右下角标准标题栏）。主体（模板与纵剖面、弯起骨架、N1～N8 展开大样及三处横断面）统一 **1∶50** 严格“长对正、高平齐”，配 1∶10 下缘详图、N10/直筋定位大样、两行带单位 9 列钢筋明细表（分级小计/合计右对齐总质量列）与精简零冗余 4 条设计说明。DXF 模型与 A3 布局关联标注均已核对且零 WIPEOUT。 |
 
 ## 4　交稿前清单
 
 - [ ] 核实封面和图签的“{p.className} 班”。现稿按学号推定，个人参数已对照[分配记录](<AGENTS.md>)，目录内没有老师原始分配 Excel 可交叉核实。
-- [x] 按老师分配的参数完成全套复算与单一事实来源统一，计算书、米格图、A3/A1 双版配筋图、DXF、使用说明、核查记录与压缩包已同步。
+- [x] 按老师分配的参数完成全套复算与单一事实来源统一，计算书、米格图、配筋图、DXF、使用说明、核查记录与压缩包已同步。
 - [ ] **手写正文从 PDF {body_start_note}。草图用铅笔，目录按手写完成后的实际页码填写。
-- [ ] 在 4 开米格纸上用铅笔完成三项合图。配筋图可用 CAD 出图（课设要求 3 号图纸 A3，另附 A1 深化版备选）。按实际大小打印，量核米格图 100 mm 标尺、A3 左半梁长 {g.L0/100:g} mm 或 A1 左半梁长 {g.L0/50:g} mm。
+- [ ] 在 4 开米格纸上用铅笔完成三项合图。A3 配筋图可用 CAD 出图。按实际大小打印，量核米格图 100 mm 标尺及 A3 左半梁长 {g.L0/100:g} mm（梁高 {g.h/50:g} mm）。
 - [ ] 评分表随交。独立完成、书写质量、实际出图、考勤及讨论情况无法从电子文件判定。
 
-本记录由程序自动生成，对应[计算结果](<课设成果/复算与制图/{DATA}>)的校验码前 12 位 `{stamp}`。本次 **{len(checks)} 项**主算判定和 **{test_count} 个**自动化测试全部通过。已核对 5 份 PDF 共 {all_pages}、{len(data['钢筋'])} 种 DXF 钢筋大样、{len(data['箍筋站位'])} 道箍筋及[压缩包](<{zip_name}>)内的 {file_count} 个文件，压缩包与正式目录逐字节一致。本记录留作课设自查，不随正式包提交，不作为施工或吊装依据。
+本记录由程序自动生成，对应[计算结果](<课设成果/复算与制图/{DATA}>)的校验码前 12 位 `{stamp}`。本次 **{len(checks)} 项**主算判定和 **{test_count} 个**自动化测试全部通过。已核对 4 份 PDF 共 {all_pages}、{len(data['钢筋'])} 种 DXF 钢筋大样、{len(data['箍筋站位'])} 道箍筋及[压缩包](<{zip_name}>)内的 {file_count} 个文件，压缩包与正式目录逐字节一致。本记录留作课设自查，不随正式包提交，不作为施工或吊装依据。
 """
