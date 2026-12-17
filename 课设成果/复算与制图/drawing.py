@@ -322,14 +322,16 @@ class Sheet:
         width=self.text(x+7.5,y,t,3.28,'l',DK,True)
         if sc:self.text(x+7.5+width+3,y,sc,2.52,'l',MUT)
     def view_title(self,xc,y,title,scale_txt='',k=1.0):
-        """公路桥梁施工图标准图名：居中图名 + 粗细双下划线 + 比例。"""
-        shift=4.5*k if scale_txt else 0
-        w=self.text(xc-shift,y,title,3.0*k,'c',INK,True,ly='text')
-        x0=xc-shift-w/2-1.0*k
-        x1=xc-shift+w/2+1.0*k
+        """公路桥梁施工图标准图名：标题+比例与粗细双下划线作为一个整体严格居中于 xc。"""
+        tw=pdfmetrics.stringWidth(str(title),'b',3.0*k)
+        sw=pdfmetrics.stringWidth(str(scale_txt),'m',2.35*k) if scale_txt else 0.0
+        gap=2.8*k if scale_txt else 0.0
+        total_w=tw+gap+sw
+        x_left=xc-total_w/2
+        self.text(x_left+tw/2,y,title,3.0*k,'c',INK,True,ly='text')
         if scale_txt:
-            sw=self.text(x1+2.2*k,y+.15*k,scale_txt,2.35*k,'l',AUX,ly='text')
-            x1=x1+2.2*k+sw+.6*k
+            self.text(x_left+tw+gap,y+.15*k,scale_txt,2.35*k,'l',AUX,ly='text')
+        x0=x_left-1.2*k; x1=x_left+total_w+1.2*k
         self.line(x0,y+2.05*k,x1,y+2.05*k,.38*min(1.4,k),INK,ly='text')
         self.line(x0,y+2.75*k,x1,y+2.75*k,.14*min(1.4,k),AUX,ly='text')
     def sym_mark(self,x,y_top,y_bot,k=1.0):
@@ -633,15 +635,15 @@ def wrap_cn(text,sz,max_w,font='m'):
     return lines
 
 def draw_rebar_table(S,x,y):
-    """精排 9 列《T 形主梁钢筋明细表》：两行带单位表头、分组细线、分级小计/合计数字与总质量列严格对齐。"""
-    widths=[12.0,22.5,19.0,12.0,12.5,19.5,21.5,21.0,22.0]  # 总宽 162.0 mm
+    """精排 9 列《T 形主梁钢筋明细表》：总宽 160 mm，与上方三断面及下方说明严格同轴居中对齐。"""
+    widths=[11.5,22.0,19.0,12.0,12.5,19.5,21.5,20.5,21.5]  # 总宽 160.0 mm（x=251..411，中心 331.0）
     W=sum(widths)
-    h_head=8.6; rh=5.05; h_sub=5.2; h_tot=6.0
+    h_head=8.6; rh=4.95; h_sub=5.15; h_tot=5.8
     T=h_head+rh*len(steel)+2*h_sub+h_tot
     headers=[('编号',),('部位',),('级别',),('直径','(mm)'),('根数','(根)'),
              ('单长','(m)'),('总长','(m)'),('单位重','(kg/m)'),('总质量','(kg)')]
     align='clcccrrrr'
-    # 标题带工程双下划线
+    # 标题带工程双下划线（严格居中于 x + W/2）
     tw_t=S.text(x+W/2,y-4.0,'T 形主梁钢筋明细表',2.95,'c',INK,True,ly='text')
     S.line(x+W/2-tw_t/2-1.2,y-2.0,x+W/2+tw_t/2+1.2,y-2.0,.36,INK,ly='text')
     S.line(x+W/2-tw_t/2-1.2,y-1.3,x+W/2+tw_t/2+1.2,y-1.3,.13,AUX,ly='text')
@@ -760,10 +762,11 @@ def draw_aligned_details(S,x_sup,x_mid,sc,cfg,*,k=1.0):
         mx=x_sup+(i.up+i.low)/(2*sc); my=yt+(i.y-i.ytop)/(2*sc)
         S.text(mx-1.75*k,my+1.55*k,f'2{i.id}',2.1*k,'c',INK,True,angle=-45,ly='barref')
         S.text(mx+1.65*k,my-1.45*k,f'{i.oblique:.1f}',1.9*k,'c',AUX,angle=-45,ly='dim')
-        # 底部直段 + 上下折点 u + 单根全长 L
-        mid_bot=(xb+x_mid)/2+2.0*k
+        # 底部直段 + 上下折点 u + 单根全长 L（严格居中于实际底直段 x_tang..x_mid）
+        x_tang=x_sup+i.tang/sc
+        mid_bot=(x_tang+x_mid)/2
         S.text(mid_bot,yb_bar-2.0*k,f'底直 {i.straight:.1f}   (u={i.up:.1f} / {i.low:.0f})   L={i.length:.0f}',
-               1.98*k,'c',INK,limit=x_mid-xb-8.0*k,ly='dim')
+               1.98*k,'c',INK,limit=x_mid-x_tang-4.0*k,ly='dim')
 
     # 2) N7、N8 焊接斜筋按真实 1:sc 与上方骨架严格长对正！
     for i,yt_e,tx_off,side_lbl in zip(extras,cfg['extra_ys'],cfg['extra_tx'],cfg['extra_side']):
@@ -799,7 +802,7 @@ def draw_aligned_details(S,x_sup,x_mid,sc,cfg,*,k=1.0):
         # 左侧竖直段 1252.6 关联竖向标注（N2 靠外、N1 稍错开或同轴）
         if dim_x is not None:
             S.cad_dy(y_top_s,y_arc_top,dim_x,x_v,f'{bar.endleg:g}',scale=sc,sz=1.95*k,side=-1,dec=1,k=k*.92)
-        S.text((x_v+x_mid)/2+3.0*k,y_b-2.2*k,
+        S.text((x_v+x_mid)/2,y_b-2.2*k,
                f'2{row_s["id"]}  Φ{d:g}   R{rr:g}   底直 {bar.zerox:g}（半长 {bar.zerox/2:g}）   L={row_s["length"]:.1f}（切点支座外{-endxc:g}，两端90°上弯接N9）',
                1.95*k,'c',INK,limit=x_mid-x_v-10.0*k,ly='text')
 
@@ -822,8 +825,9 @@ def paper():
 
     # ==================== 1. 主梁模板及纵剖面配筋图（左半跨，右半对称） 1:50 ====================
     sc=50.0
-    x_end=39.0; x_sup=x_end+a/sc; y1=25.0
+    x_end=37.5; x_sup=x_end+a/sc; y1=25.0
     xm1=plan_half(S,x_sup,y1,sc,web=True)
+    xc_left=(x_end+xm1)/2  # 左栏统一视觉中轴线（137.3 mm），三幅左栏图名与副标题严格同轴居中！
     # 规范剖切符号 1-1（支座）、2-2（四分点）、3-3（跨中）
     S.cut_mark(x_sup,y1,y1+h/sc,'1',1,bot_clear=2.2)
     S.cut_mark(x_sup+H/(2*sc),y1,y1+h/sc,'2',1)
@@ -839,17 +843,17 @@ def paper():
     S.cad_dx(x_end,x_sup,y1-9.2,y1,f'{a:g}',scale=sc,sz=1.95,outside=True,tx=x_end-3.0,ty=y1-10.8)
     S.cad_dx(x_sup,xm1,y1-9.2,y1,f'{H:g}（半计算跨径，全跨{L}）',scale=sc,sz=2.15)
     S.cad_dx(x_end,xm1,y1-14.2,y1-9.2,f'{L0//2}（半梁长，全长{L0}，右半对称）',scale=sc,sz=2.2)
-    S.cad_dy(y1,y1+h/sc,x_end-5.8,x_end,str(h),scale=sc,sz=2.25,side=-1)
+    S.cad_dy(y1,y1+h/sc,x_end-5.5,x_end,str(h),scale=sc,sz=2.25,side=-1)
     # 底部闭合箍距链：30 + 17×100=1700 + 55×150=8250
-    first_x=x_sup+left_bar/sc; split_x=x_sup+shear.uchange/sc; y1_dim=y1+h/sc+9.6
+    first_x=x_sup+left_bar/sc; split_x=x_sup+shear.uchange/sc; y1_dim=y1+h/sc+9.2
     S.cad_dx(x_end,first_x,y1_dim,y1+h/sc,f'{bar.first:g}',scale=sc,sz=1.95,outside=True,tx=x_end-3.0,ty=y1_dim-1.5)
     S.cad_dx(first_x,split_x,y1_dim,y1+h/sc,f'{shear.n1}×{shear.sv1:g}={shear.n1*shear.sv1:g}',scale=sc,sz=2.1)
     S.cad_dx(split_x,xm1,y1_dim,y1+h/sc,f'{shear.n2}×{shear.sv2:g}={shear.n2*shear.sv2:g}',scale=sc,sz=2.15)
-    S.view_title((x_end+xm1)/2-24.0,y1_dim+4.6,'主梁模板及纵剖面配筋图（左半跨）','1:50')
-    S.text(xm1,y1_dim+4.8,f"预拱度（二次抛物线，支点为0）：跨中 {deform['adopt']:.1f}，1/4跨 {deform['quarter']:.1f}",1.92,'r',SUB,ly='text')
+    S.view_title(xc_left,y1_dim+4.4,'主梁模板及纵剖面配筋图（左半跨）','1:50')
+    S.text(xc_left,y1_dim+9.6,f"预拱度（二次抛物线，支点为0）：跨中 {deform['adopt']:.1f}，1/4跨 {deform['quarter']:.1f}",1.95,'c',SUB,ly='text')
 
     # ==================== 2. 主梁弯起钢筋及斜筋布置图（左半跨，与上图 1:50 长对正） ====================
-    y2=78.5
+    y2=81.5
     xm2=plan_half(S,x_sup,y2,sc,web=False)
     S.text(x_sup+7600/sc,y2+4.0,f'2N9  Φ{d9:g} 架立筋',2.15,'c',INK,ly='text')
     S.text(x_sup+7700/sc,y2+20.2,f'N1、N2  4Φ{d:g} 通长（两端90°上弯）',2.1,'c',AUX,ly='text')
@@ -858,9 +862,9 @@ def paper():
     ax6=x_sup+n6.low/sc; ay6=y2+n6.y/sc
     S.poly(seq(ax6,ay6,4.2,180,225,12),.14,SUB,'dim',dxf_fill=False)
     S.text(ax6-5.2,ay6-1.8,'45°',2.0,'r',AUX,ly='dim')
-    S.text(xm2-4.8,y2-2.4,'斜段均45°，弯点尺寸按切线交点计，支座中心 u=0',2.0,'r',SUB,ly='text')
-    S.cad_dy(y2,y2+h/sc,x_end-5.8,x_end,str(h),scale=sc,sz=2.25,side=-1)
-    y2_d1=y2+h/sc+6.0; y2_d2=y2_d1+5.4
+    S.text(xm2-3.5,y2-2.4,'斜段均45°，弯点尺寸按切线交点计，支座中心 u=0',1.98,'r',SUB,ly='text')
+    S.cad_dy(y2,y2+h/sc,x_end-5.5,x_end,str(h),scale=sc,sz=2.25,side=-1)
+    y2_d1=y2+h/sc+5.8; y2_d2=y2_d1+5.2
     S.cad_dx(x_end,x_sup,y2_d1,y2+h/sc,f'{a:g}',scale=sc,sz=1.95,outside=True,tx=x_end-3.0,ty=y2_d1-1.5)
     s=0
     for i in primary+[None]:
@@ -868,32 +872,32 @@ def paper():
         S.cad_dx(x_sup+s/sc,x_sup+endpos/sc,y2_d1,y2+h/sc,str(round(endpos-s)),scale=sc,sz=2.1)
         s=endpos
     S.cad_dx(x_sup,xm2,y2_d2,y2_d1,f'{H:g}（半计算跨径）',scale=sc,sz=2.2)
-    S.view_title((x_end+xm2)/2,y2_d2+4.8,'主梁弯起钢筋及斜筋布置图（左半跨）','1:50')
+    S.view_title(xc_left,y2_d2+4.6,'主梁弯起钢筋及斜筋布置图（左半跨）','1:50')
 
     # ==================== 3. 钢筋大样图（N1～N8 按 1:50 与上方纵图严格长对正） ====================
     a3_det_cfg=dict(
-        sym_y0=132.5,sym_y1=245.5,
-        note_xy=(152.5,134.5),
-        main_ys=[133.5,149.8,166.5,180.5],  # N6, N5, N4, N3（与 N7 留足净距，零重叠）
+        sym_y0=134.5,sym_y1=246.5,
+        note_xy=(151.0,136.5),
+        main_ys=[135.5,151.5,168.0,182.0],  # N6, N5, N4, N3（与 N7 留足净距，零重叠）
         assoc_legs=False,
-        extra_ys=[131.5,249.5],             # N7 上左 1:50 对正，N8 下中 1:50 对正！
-        extra_tx=[57.5,139.5],
+        extra_ys=[133.5,250.5],             # N7 上左 1:50 对正，N8 下中 1:50 对正！
+        extra_tx=[56.0,138.0],
         extra_side=['l','l'],
         extra_lim=34.0,
         extra_y0=0.8,
         extra_dy=3.35,
         straight_mains=[
-            (2,r2,207.2,None),              # N2：207.2..233.9
-            (1,r1,216.2,35.2),              # N1：216.2..243.6，左侧关联标注 1252.6
+            (2,r2,208.5,None),              # N2：208.5..235.2
+            (1,r1,217.5,33.7),              # N1：217.5..244.9，左侧关联标注 1252.6
         ],
     )
     draw_aligned_details(S,x_sup,xm1,sc,a3_det_cfg,k=1.0)
 
-    # 下方左右空档：左 N10 双肢 U 箍大样，右 N9/N11~N14 直筋独立大样（含完整定位信息）
-    y_u0=249.5; y_u1=271.5; x_u0=36.0; x_u1=47.0; ru=2.4
-    S.poly([(39.0,y_u0+4.3),(42.2,y_u0+1.1)]+seq(x_u1-ru,y_u0+ru,ru,225,360,10)+
+    # 下方左右空档：左 N10 双肢 U 箍大样，右 N9/N11~N14 直筋独立大样（与中间 1:50 对正的 N8 互不干扰）
+    y_u0=250.5; y_u1=272.5; x_u0=35.0; x_u1=46.0; ru=2.4
+    S.poly([(38.0,y_u0+4.3),(41.2,y_u0+1.1)]+seq(x_u1-ru,y_u0+ru,ru,225,360,10)+
            seq(x_u1-ru,y_u1-ru,ru,0,90,10)+seq(x_u0+ru,y_u1-ru,ru,90,180,10)+
-           seq(x_u0+ru,y_u0+ru,ru,180,315,10)+[(44.0,y_u0+4.3)],.34,INK,'stirrup',dxf_fill=False)
+           seq(x_u0+ru,y_u0+ru,ru,180,315,10)+[(43.0,y_u0+4.3)],.34,INK,'stirrup',dxf_fill=False)
     S.line(x_u0,y_u1+.6,x_u0,y_u1+5.0,.12,SUB,ly='dim')
     S.line(x_u1,y_u1+.6,x_u1,y_u1+5.0,.12,SUB,ly='dim')
     S.line(x_u0,y_u1+4.0,x_u1,y_u1+4.0,.13,SUB,ly='dim')
@@ -908,14 +912,16 @@ def paper():
                           f'中心线尺寸，R{stR:g}（内径 {2*stR-bar.dt:g}）',
                           f'两端 135° 弯钩，直尾各 {hook_tail:g}',
                           '钩尾沿梁长前后错开']):
-        S.text(51.5,y_u0+2.5+j*5.2,t,1.92 if j==0 else 1.82,'l',INK if j==0 else AUX,bold=(j==0),limit=46.0,ly='text')
+        S.text(50.5,y_u0+2.5+j*5.2,t,1.92 if j==0 else 1.82,'l',INK if j==0 else AUX,bold=(j==0),limit=46.0,ly='text')
 
-    draw_straight_list(S,177.5,252.0,5.6,15.0,9.5,43.5,font=1.82,k=1.0)
-    S.view_title((x_end+xm1)/2,286.6,'钢筋大样图（N1～N8 按 1:50 长对正，中心线尺寸，单位：mm）')
+    draw_straight_list(S,176.0,253.0,5.5,15.0,9.5,43.0,font=1.82,k=1.0)
+    S.view_title(xc_left,286.6,'钢筋大样图（N1～N8 按 1:50 长对正，中心线尺寸，单位：mm）')
 
     # ==================== 4. 主梁横断面配筋图 1:50（与左侧纵剖面严格高平齐）及下缘详图 1:10 ====================
+    # 右栏所有模块（三断面、明细表、设计说明）统一以 x=251..411（视觉中轴 xc_right=331.0）对称排布！
+    xc_right=331.0
     y_sec=y1  # 与左上 1:50 纵剖面严格高平齐（y=25.0..55.0）！
-    sec_xs=(277.5,329.5,381.5)
+    sec_xs=(xc_right-52.0,xc_right,xc_right+52.0)  # (279.0, 331.0, 383.0)
     for j,((ux,number,title,t2),xx) in enumerate(zip(sections,sec_xs)):
         sectionview(S,xx,y_sec,ux,scale=sc,show_height=(j==0),show_flange=(j==2))
         tw=S.text(xx,63.2,f'{number}  {title}',2.55,'c',INK,True,ly='text')
@@ -923,25 +929,28 @@ def paper():
         S.line(xx-tw/2-.8,65.6,xx+tw/2+.8,65.6,.12,AUX,ly='text')
         lowerdetail(S,xx,90.2,layers(ux,True),show_layers=(j==2),show_stirrup_note=(j==1),ht=20.6)
         S.text(xx,100.5,t2,2.1,'c',INK,True,ly='text')
-    S.text(330.0,104.0,'横断面配筋 1:50（与左侧纵剖面高平齐）　　下缘钢筋排列局部详图 1:10（单位：mm）',2.08,'c',SUB,ly='text')
+    S.text(xc_right,104.2,'横断面配筋 1:50（与左侧纵剖面高平齐）　　下缘钢筋排列局部详图 1:10（单位：mm）',2.08,'c',SUB,ly='text')
 
-    # ==================== 5. 精排 9 列《T 形主梁钢筋明细表》 ====================
-    y_after_tbl=draw_rebar_table(S,251.5,113.2)
+    # ==================== 5. 精排 9 列《T 形主梁钢筋明细表》（中心 331.0，右距内框留白 4 mm） ====================
+    y_after_tbl=draw_rebar_table(S,251.0,113.5)
 
-    # ==================== 6. 精简零冗余《设计说明》（统一字号自然折行，无孤字无重复图示数据） ====================
-    y_note_t=y_after_tbl+7.2
-    S.text(251.5,y_note_t,'设计说明',2.75,'l',INK,True,ly='text')
-    S.line(251.5,y_note_t+1.9,264.0,y_note_t+1.9,.36,INK,ly='text')
-    S.line(251.5,y_note_t+2.6,264.0,y_note_t+2.6,.13,AUX,ly='text')
-    yy=y_note_t+7.2
-    nsz=2.20
-    for j,t in enumerate(build_notes()):
-        S.text(251.5,yy,f'{j+1}.',nsz,'l',INK,True,ly='text')
-        wrapped=wrap_cn(t,nsz,158.0)
+    # ==================== 6. 精简零冗余《设计说明》（在表注与标题栏之间严格上下居中！） ====================
+    nsz=2.16
+    note_items=[(f'{j+1}.',wrap_cn(t,nsz,155.5)) for j,t in enumerate(build_notes())]
+    line_step=4.4; item_gap=2.2
+    notes_h=sum(len(w)*line_step for _,w in note_items)+max(0,len(note_items)-1)*item_gap
+    block_h=6.8+notes_h
+    y_note_t=(y_after_tbl+264.0-block_h)/2+1.2  # 上下等距居中于 [y_after_tbl, 264.0]
+    S.text(251.0,y_note_t,'设计说明',2.75,'l',INK,True,ly='text')
+    S.line(251.0,y_note_t+1.9,263.5,y_note_t+1.9,.36,INK,ly='text')
+    S.line(251.0,y_note_t+2.6,263.5,y_note_t+2.6,.13,AUX,ly='text')
+    yy=y_note_t+6.8
+    for num_lbl,wrapped in note_items:
+        S.text(251.0,yy,num_lbl,nsz,'l',INK,True,ly='text')
         for line_txt in wrapped:
-            S.text(256.0,yy,line_txt,nsz,'l',AUX,ly='text')
-            yy+=4.5
-        yy+=2.4
+            S.text(255.5,yy,line_txt,nsz,'l',AUX,ly='text')
+            yy+=line_step
+        yy+=item_gap
 
     # ==================== 7. 标准工程标题栏（右下角 164 × 28 mm） ====================
     tx0,ty0,tw_b,th_b=251.0,264.0,164.0,28.0
