@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from copy import deepcopy
 from io import StringIO
-from math import isclose
+from math import hypot, isclose
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -28,6 +28,50 @@ class NumericalTests(unittest.TestCase):
     def test_published_numbers(self):
         with redirect_stdout(StringIO()):
             verify.numbers(self.data)
+
+    def test_curve_template(self):
+        """旋转可改变曲线板方向，缩印、漏点或局部错位均应被检出。"""
+
+        def h(x):
+            return self.data["A"]["p"]["Md"] / 20 * x * (784 - x) / 392**2
+
+        for a, b in [(0, 220), (180, 392)]:
+            dx, dy = b - a, h(b) - h(a)
+            length = hypot(dx, dy)
+            points = []
+            for i in range(4 * (b - a) + 1):
+                u = i / 4
+                v = h(a + u) - h(a)
+                points.append((5 + (u * dx + v * dy) / length, 9 + (v * dx - u * dy) / length))
+            restored = verify.check_curve(points, a, b)
+            self.assertAlmostEqual(restored[196][0], 196)
+            self.assertAlmostEqual(restored[196][1], h(196))
+            offset = points.copy()
+            offset[80] = (points[80][0], points[80][1] + 0.1)
+            for invalid in [
+                offset,
+                points[:12] + points[13:],
+                [(x * 0.99, y * 0.99) for x, y in points],
+            ]:
+                with self.assertRaises(ValueError):
+                    verify.check_curve(invalid, a, b)
+
+    def test_handplot_steps(self):
+        """只校核发布的离线文件，不依赖浏览器或制图包。"""
+        verify.check_steps(pr.ROOT.parent, self.data)
+        html = (pr.ROOT.parent / pr.STEPS).read_text(encoding="utf-8")
+        raw = html.split('type="application/json">')[1].split("</script>")[0]
+        with TemporaryDirectory() as name:
+            folder = Path(name)
+            (folder / pr.ROOT.name).mkdir()
+            (folder / pr.STEPS).parent.mkdir()
+            shutil.copy2(pr.ROOT / "分步画法.html.in", folder / pr.ROOT.name)
+            for key, attr in [("points", "h"), ("levels", "cross"), ("bends", "T")]:
+                bad = json.loads(raw)
+                bad[key][0][attr] += 0.1
+                (folder / pr.STEPS).write_text(html.replace(raw, json.dumps(bad)), encoding="utf-8")
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    verify.check_steps(folder, self.data)
 
     def test_group_2(self):
         for attr, v in [

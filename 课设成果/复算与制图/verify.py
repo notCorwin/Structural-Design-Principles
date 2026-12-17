@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import math as m
 import sys
 from collections import Counter
@@ -25,7 +26,9 @@ from project import (
     PLAN,
     PLOT,
     ROOT,
+    RULERS,
     SCORE,
+    STEPS,
     check_archive,
     read_data,
     release_files,
@@ -906,52 +909,88 @@ def required(content, terms, tag):
     return text
 
 
-def grid(page, data):
-    factor = 25.4 / 72
-    drawings = page.get_drawings()
-    segments = []
-    chains = {}
-    for x in drawings:
-        items = x["items"]
+def paper_geometry(page):
+    """从输出矢量几何量取毫米数，不读取制图程序的坐标常量。"""
+    segments, paths, points, boxes = [], {}, [], []
+    for obj in page.get_drawings():
+        items = obj["items"]
+
+        def pt(p):
+            return (p.x * 25.4 / 72, p.y * 25.4 / 72)
+
         if len(items) == 1 and items[0][0] == "l":
-            segments.append(tuple(round(v * factor, 3) for point in items[0][1:] for v in point))
-        if len(items) in (10, 980):
-            chains[len(items)] = [items[0][1], *[r[2] for r in items]]
+            segments.append((*pt(items[0][1]), *pt(items[0][2])))
+        elif len(items) > 5 and all(i[0] == "l" for i in items):
+            check(len(items) not in paths, "重复的曲线或抗力折线")
+            paths[len(items)] = [pt(items[0][1]), *[pt(i[2]) for i in items]]
+        elif items[0][0] == "re" and obj["width"]:
+            boxes.append(tuple(a * 25.4 / 72 for a in items[0][1]))
+        elif len(items) == 4 and items[0][0] == "c":
+            rect = obj["rect"]
+            points.append(pt((rect.tl + rect.br) / 2))
+    return segments, paths, points, boxes
+
+
+def has_point(points, target, label):
+    check(any(m.dist(p, target) < 0.0006 for p in points), f"{label} 缺少或移位 {target}")
+
+
+def grid(page, data):
+    segments, chains, points, boxes = paper_geometry(page)
+    rounded = {tuple(round(a, 3) for a in v) for v in segments}
     for k in range(501):
-        check((k, 0, k, 350) in segments, "米格竖线缺失 " + str(k))
+        check((k, 0, k, 350) in rounded, "米格竖线缺失 " + str(k))
     for k in range(351):
-        check((0, k, 500, k) in segments, "米格横线缺失 " + str(k))
+        check((0, k, 500, k) in rounded, "米格横线缺失 " + str(k))
     if data is None:
-        check(not chains and len(segments) == len(drawings), "空白米格纸应只有网格与边尺")
+        check(not chains and len(segments) == len(page.get_drawings()), "空白米格纸应只有网格与边尺")
         return
-    check((388, 335, 488, 335) in segments, "米格图 100 mm 校尺")
+    has_point(segments, (388, 328, 488, 328), "米格图 100 mm 校尺")
+    has_point(segments, (30, 120, 428, 120), "米格图弯矩零线")
+    has_point(segments, (226, 117.4, 226, 128), "米格图四分点刻线")
+    has_point(boxes, (22.8, 30, 422, 90), "米格图上部半梁")
+    has_point(segments, (22.8, 60, 422, 60), "米格图上部梁轴")
 
     def point(p, u, moment):
-        near(p.x * factor, 30 + u / 25, "米格图横坐标", tol=0.0005)
-        near(p.y * factor, 116 + moment / 20, "米格图弯矩坐标", tol=0.0005)
+        near(p[0], 30 + u / 25, "米格图横坐标", tol=0.0005)
+        near(p[1], 120 + moment / 20, "米格图弯矩坐标", tol=0.0005)
 
     check(set(chains) == {10, 980}, "没有找到矢量包络及抗力图")
     for i, p in enumerate(chains[980]):
         point(p, i * 10, M * phi(i * 10))
+    for x in [*range(0, 392, 40), 196, 392]:
+        has_point(points, (30 + x, 120 + M * phi(25 * x) / 20), "包络落点")
     mus = [s["Mu"] for s in data["A"]["f"]["sec"]]
     nodes = [(0, 0), (0, mus[0])]
+    squares = [((x + u) / 2, (y + v) / 2) for x, y, u, v in boxes if abs(x - u) < 2 and abs(y - v) < 2]
     for i in range(4):
         nodes.extend([(C[i], mus[i]), (B[i], mus[i + 1])])
-        target = tuple(
-            round(v, 3)
-            for v in [30 + T[i] / 25, 116 + mus[i] / 20, 30 + T[i] / 25, 116 + mus[i + 1] / 20]
-        )
-        check(
-            any(max(abs(a - b) for a, b in zip(target, s)) <= 0.0011 for s in segments),
-            "米格图缺少水平段抗力阶梯",
-        )
+        c, b, t = [30 + u / 25 for u in (C[i], B[i], T[i])]
+        y1, y2 = [120 + mu / 20 for mu in mus[i : i + 2]]
+        by = 30 + Y[i + 2] / 25
+        has_point(points, (c, 60), "钢筋梁轴交点")
+        has_point(points, (c, y1), "抵抗折线 C")
+        has_point(squares, (b, by), "理论下折点")
+        has_point(squares, (b, y2), "抵抗折线 B")
+        has_point(segments, (c, 60, c, y1), "上、下图 C 投影")
+        has_point(segments, (b, by, b, y2), "上、下图 B 投影")
+        has_point(segments, (t, by - 1.023, t, by + 1.023), "上图下切点 T")
+        has_point(segments, (c, y1, t, y1), "水平段抗力下界")
+        has_point(segments, (t, y1, t, y2), "切点换级")
+        has_point(segments, (t, y1, 431, y1), "水平抗力延长线")
+        if mus[i] < M:
+            x = 392 * (1 - m.sqrt(1 - mus[i] / M))
+            has_point(points, (30 + x, y1), "抗力延长线与包络交点")
+            required(page.get_text(), [f"{'abc'[i]}{25 * x:.2f}"], "抗力交点里程")
+    last = 120 + mus[-1] / 20
+    has_point(segments, (422, last, 431, last), "最末档抗力延长线")
     nodes.append((H, mus[-1]))
-    for p, (u, val) in zip(chains[10], nodes):
+    for p, (u, val) in zip(chains[10], nodes, strict=True):
         point(p, u, val)
 
 
 def check_plot(page, data):
-    # 手绘坐标以纸面左上为原点。从单元格反读，不依赖 PDF 整页文本顺序。
+    # 定位表用局部坐标。分别从支座、梁顶和零线量起，读数不能混入页边距。
     scale = 72 / 25.4
 
     def cells(x, y, widths, height, line, expected):
@@ -962,58 +1001,187 @@ def check_plot(page, data):
             check(cell == value, f"手绘表 ({x:.1f}, {y0:.1f}) 应为 {value}，得到 {cell}")
             x += width
 
-    for i, u in enumerate(sorted([*range(0, 9800, 500), 4900, 9800])):
-        mstar = M * phi(u)
+    def tenth(v):
+        return f"{v:.1f}".removesuffix(".0")
+
+    def half_grid(v):
+        result = round(v * 2) / 2
+        check(abs(result - v) <= 0.25, "手绘估读值偏离原值超过四分之一格")
+        return f"{result:g}"
+
+    main = [*range(0, 9800, 1000), 9800]
+    extra = sorted([*range(500, 9800, 1000), 4900])
+    for col, block in enumerate((main, extra)):
+        for i, u in enumerate(block, 1):
+            demand = M * phi(u)
+            cells(
+                12 + 95 * col,
+                118.7,
+                [15, 18, 17, 17, 24],
+                5.67,
+                i,
+                [str(u // 25), f"{demand / 20:.2f}", half_grid(demand / 20), str(u), f"{demand:.2f}"],
+            )
+    for i in range(4):
+        xy = [U[i], yt[i], C[i], B[i], T[i], Y[i + 2], radius[i]]
         cells(
-            14 + 93 * (i // 11),
-            114,
-            [20, 20, 26, 23],
-            6.05,
-            i % 11 + 1,
-            [str(u), f"{30 + u / 25:.1f}", f"{mstar:.2f}", f"{116 + mstar / 20:.2f}"],
+            12,
+            64.4,
+            [16, 22, 22, 23, 23, 23, 32, 25],
+            6.1,
+            i + 1,
+            [f"N{i + 3}", *[tenth(v / 25) for v in xy]],
         )
-    for i, v in enumerate(data["g"]["bends"]):
-        xy = [
-            30 + U[i] / 25,
-            29 + yt[i] / 25,
-            30 + (U[i] + 750 - yt[i]) / 25,
-            30 + B[i] / 25,
-            30 + T[i] / 25,
-            29 + Y[i + 2] / 25,
-            radius[i] / 25,
-        ]
-        cells(14, 56, [16, 23, 23, 23, 23, 23, 27, 24], 6.2, i + 1, [v["id"], *[f"{q:.2f}" for q in xy]])
     for i, row in enumerate(data["A"]["f"]["sec"]):
         mu = row["Mu"]
-        full = H * (1 - m.sqrt(1 - mu / M)) if mu <= M else None
-        xx0 = 30 + (B[i - 1] if i else 0) / 25
-        xx1 = 30 + (U[i] + 750 - yt[i] if i < 4 else H) / 25
+        full = 392 * (1 - m.sqrt(1 - mu / M)) if mu <= M else None
+        lo = 0 if i == 0 else B[i - 1] / 25
+        hi = C[i] / 25 if i < 4 else 392
+        tag = ["支座→C3", "B3→C4", "B4→C5", "B5→C6", "B6→跨中"][i]
         cells(
-            14,
-            201,
-            [25, 27, 25, 32, 32, 17, 24],
-            6.22,
+            12,
+            206,
+            [21, 21, 18, 17, 28, 17, 17, 23, 24],
+            6.35,
             i + 1,
             [
                 f"N1～N{i + 2}",
                 f"{mu:.2f}",
-                f"{116 + mu / 20:.2f}",
-                f"{xx0:.2f}",
-                f"{xx1:.2f}",
-                chr(97 + i) if full else "",
-                f"{30 + full / 25:.2f}" if full else "",
+                f"{mu / 20:.2f}",
+                half_grid(mu / 20),
+                tag,
+                tenth(lo),
+                tenth(hi),
+                chr(97 + i) + tenth(full) if full else "—",
+                f"{25 * full:.2f}" if full else "—",
             ],
         )
-    check(
-        any(
-            i[0] == "l"
-            and abs(i[1].y / scale - 281) < 0.001
-            and abs((i[2].x - i[1].x) / scale - 100) < 0.001
-            for path in page.get_drawings()
-            for i in path["items"]
-        ),
-        "手绘表校尺",
+    chain = "+".join(f"{b - a:.2f}" for a, b in pairwise([0, *B, H]))
+    # 右侧文字说明对应的 N3 小图与正式图同尺度，可直接拿尺核比。
+    segments, _, points, boxes = paper_geometry(page)
+    lo, hi = (row["Mu"] for row in data["A"]["f"]["sec"][:2])
+    level = 257.5 + (hi - lo) / 20
+    has_point(points, (17 + C[0] / 25, 257.5), "定位表示例 C3")
+    has_point(
+        [((x + u) / 2, (y + v) / 2) for x, y, u, v in boxes], (17 + B[0] / 25, level), "定位表示例 B3"
     )
+    tx = 17 + T[0] / 25
+    has_point(segments, (tx, 257.5, tx, level), "定位表示例 T3")
+    required(
+        page.get_text(),
+        [f"{chain}=9800", "四分点x=196，h≈107.04", "跨中x=392，h≈142.72", "实际弯矩"],
+        "手绘自检",
+    )
+
+
+def check_curve(strokes, a, b):
+    """按纸上弦长、弦向反变换。两端只用于定位，禁止放缩，逐点与原抛物线相比。"""
+    x0, y0 = strokes[0]
+    x1, y1 = strokes[-1]
+    near(y1, y0, "曲线板弦线应水平", tol=0.0004)
+
+    def h(x):
+        return M / 20 * (1 - ((392 - x) / 392) ** 2)
+
+    dx, dy = b - a, h(b) - h(a)
+    length = m.hypot(dx, dy)
+    near(x1 - x0, length, "曲线板旋转后须保持弦长", tol=0.0004)
+    check(len(strokes) == (b - a) * 4 + 1, "曲线板采样点缺漏")
+    restored = {}
+    for j, (x, y) in enumerate(strokes):
+        u, v = x - x0, y - y0
+        target = a + j / 4
+        actual = (a + (u * dx - v * dy) / length, h(a) + (u * dy + v * dx) / length)
+        check(m.dist(actual, (target, h(target))) < 0.0005, "曲线板与弯矩包络不吻合，x = " + str(target))
+        restored[target] = actual
+    return restored
+
+
+def check_rulers(page, data):
+    segments, paths, _, boxes = paper_geometry(page)
+    has_point(segments, (178, 12, 278, 12), "横向校尺")
+    has_point(segments, (285, 49, 285, 149), "纵向校尺")
+    for i in range(11):
+        length = 2.9 if i % 5 == 0 else 1.5
+        x, y = 178 + i * 10, 49 + i * 10
+        has_point(segments, (x, 12, x, 12 - length), "横向校尺分度")
+        has_point(segments, (285, y, 285 - length, y), "纵向校尺分度")
+    for border in [(11, 28, 276, 63), (11, 69, 207, 103), (210, 69, 276, 103)]:
+        has_point(boxes, border, "直尺裁边")
+
+    # 只检查接触裁边的正交刻口，文字的错开量不影响量尺的真实刻度。
+    def notch(x, y, delta):
+        has_point(segments, (x, y, x, y + delta), "纸尺刻口")
+
+    mus = [item["Mu"] for item in data["A"]["f"]["sec"]]
+    for u in [*U, 4900, *[H * (1 - m.sqrt(1 - mu / M)) for mu in mus[:3]]]:
+        notch(24 + u / 25, 28, 1.7)
+    for u in [0, 4900, *B, *C, *T]:
+        notch(24 + u / 25, 63, -1.7)
+    for moment in [0, *mus, M, 0.75 * M]:
+        notch(21 + moment / 20, 69, 1.7)
+    for u in [*range(0, 9800, 1000), 9800]:
+        notch(21 + M * phi(u) / 20, 103, -1.7)
+    for h in [0, 82, 750, 1500]:
+        notch(213.5 + h / 25, 69, 1.7)
+    notch(213.5, 103, -1.7)
+    for h in Y:
+        notch(213.5 + h / 25, 103, -1.5)
+    check(set(paths) == {880, 848}, "两块抛物线靠尺缺漏")
+    halves = []
+    for start, end, marks in [
+        (0, 220, [0, 40, 80, 120, 160, 180, 196, 220]),
+        (180, 392, [180, 196, 220, 240, 280, 320, 360, 392]),
+    ]:
+        chain = paths[(end - start) * 4]
+        halves.append(check_curve(chain, start, end))
+        for x in marks:
+            notch(*chain[(x - start) * 4], 1.7)
+    overlap = set(halves[0]) & set(halves[1])
+    check(
+        len(overlap) == 161 and all(m.dist(halves[0][x], halves[1][x]) < 0.0006 for x in overlap),
+        "曲线板相接处错位",
+    )
+
+
+def check_steps(folder, data):
+    """分步图须能离线使用。按纸面读数独立还原坐标，逐排核对钢筋路径。"""
+    html = (folder / STEPS).read_text(encoding="utf-8")
+    tpl = (folder / ROOT.name / "分步画法.html.in").read_text(encoding="utf-8")
+    raw = html.partition('<script id="data" type="application/json">')[2].partition("</script>")[0]
+    check(raw and html == tpl.replace("__M01_DATA__", raw), "分步图模板与文件不同步")
+    model = json.loads(raw)
+    near(model["peak"], M, "分步图跨中弯矩")
+    main = {*range(0, 392, 40), 392}
+    xs = sorted(main | {*range(20, 392, 40), 196})
+    for x, row in zip(xs, model["points"], strict=True):
+        fields(row, "分步图包络", x=x, h=M * phi(25 * x) / 20)
+        check(row["main"] is (x in main), "分步图主点与加密点混淆")
+    for row, section in zip(model["levels"], data["A"]["f"]["sec"], strict=True):
+        mu = section["Mu"]
+        fields(row, "分步图水平抗力", mu=mu, h=mu / 20)
+        if mu < M:
+            near(row["cross"], 392 * (1 - m.sqrt(1 - mu / M)), "分步图交点横距")
+        else:
+            check(row["cross"] is None, "分步图多余交点")
+    check(len(model["bars"]) == 7 and len(model["bends"]) == 4, "分步图钢筋数量")
+    for i, depth in enumerate((*Y, 82)):
+        bar = model["bars"][i]
+        check(bar.endswith(f"L392.000000 {depth / 25 - 90:.6f}"), f"分步图 N{i + 1} 跨中纵坐标")
+    for i, row in enumerate(model["bends"]):
+        fields(
+            row,
+            f"分步图 N{i + 3} 折点",
+            U=U[i] / 25,
+            C=C[i] / 25,
+            B=B[i] / 25,
+            T=T[i] / 25,
+            yt=yt[i] / 25,
+            y=Y[i + 2] / 25,
+        )
+        r = radius[i] / 25
+        tangent = f"A{r:.6f} {r:.6f} 0 0 0 {T[i] / 25:.6f} {Y[i + 2] / 25 - 90:.6f}"
+        check(tangent in model["bars"][i + 2], f"分步图 N{i + 3} 下弧切点")
 
 
 def drawing_cells(data, first, read):
@@ -1347,6 +1515,12 @@ def pdfs(folder, data):
     specs[BLANK] = (500, 350, 1, ["500mm", "350mm"])
     specs[PAPER] = (210, 297, 1, ["课程设计用纸", "教师批阅"])
     specs[PLOT] = (210, 297, 1, ["米格图手绘定位表", "M-01", "万崇文", "202401150107"])
+    specs[RULERS] = (
+        297,
+        210,
+        1,
+        ["米格图纸尺与曲线板", "弯矩竖尺", "梁高竖尺", "前段", "后段", "横向100mm", "纵向100mm", "1∶1"],
+    )
     for name, (width, height, count, terms) in specs.items():
         with pymupdf.open(folder / name) as pdf:
             check(len(pdf) == count, f"{name} 页数错误，应为 {count} 页")
@@ -1385,11 +1559,13 @@ def pdfs(folder, data):
                     check(len(page.get_drawings()) == 25, "课程设计用纸栏线数")
                 if name == PLOT:
                     check_plot(page, data)
+                if name == RULERS:
+                    check_rulers(page, data)
             for xref in allfonts:
                 check(len(pdf.extract_font(xref)[3]) > 0, name + " 非标准字体未嵌入")
-            expected = terms if name in (PAPER, BLANK, PLOT) else identity + terms
+            expected = terms if name in (PAPER, BLANK, PLOT, RULERS) else identity + terms
             flat = required("".join(words), expected, name)
-            if name in [PLAN, DETAIL, MOMENT, PAPER, BLANK, PLOT]:
+            if name in [PLAN, DETAIL, MOMENT, PAPER, BLANK, PLOT, RULERS]:
                 check(
                     pdf.xref_get_key(pdf.pdf_catalog(), "ViewerPreferences/PrintScaling")[1] == "/None",
                     name + " 默认缩放未关闭",
@@ -1474,8 +1650,9 @@ def pdfs(folder, data):
         with pymupdf.open(folder / ROOT.name / "插图" / f"{tag}.pdf") as pdf:
             check(len(pdf) == 1 and len(pdf[0].get_drawings()) > 3, "插图为空 " + tag)
             required(pdf[0].get_text(), [], tag)
+    check_steps(folder, data)
     print(
-        "文档回读通过。评分表 1 页、计算书 44 页、13 幅插图、四开米格图、A3 主图及详图、3 张手绘辅助。"
+        "文档回读通过。评分表 1 页、计算书 44 页、13 幅插图、四开米格图、A3 主图及详图、4 张手绘辅助和交互分步图。"
     )
 
 
@@ -1690,7 +1867,11 @@ def main():
             DETAIL,
             BLANK,
             PLOT,
+            RULERS,
+            STEPS,
             PAPER,
+            "30、60、90、120",
+            "196、392",
             "手写",
             "第2组",
             "100%",

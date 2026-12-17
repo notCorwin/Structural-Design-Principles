@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>M-01 · 米格图分步画法</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --ink:var(--foreground,CanvasText);
+  --sub:color-mix(in srgb,var(--ink) 67%,transparent);
+  --hair:var(--border,color-mix(in srgb,var(--ink) 18%,transparent));
+  --line:color-mix(in srgb,var(--chart-1,light-dark(#075d96,#70caff)) 82%,var(--ink));
+  --aux:var(--chart-2,light-dark(#006f61,#66d7bb));
+  --paper:var(--background,Canvas);
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.5 var(--font-sans,system-ui),sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:940px;margin:0 auto}
+button{font:inherit;cursor:pointer;color:inherit;background:transparent;border:none;padding:6px 9px;min-height:35px;white-space:nowrap}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ring,var(--line));outline-offset:2px}
+button:disabled{opacity:.36;cursor:default}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--hair);margin:0}
+.steps button{color:var(--sub);border-bottom:2px solid transparent;min-height:43px}
+.steps button[aria-pressed=true]{color:var(--ink);border-color:var(--line);font-weight:650}
+.steps span{display:inline-block;color:var(--sub);font-size:12px;margin-right:6px}
+.steps button[aria-pressed=true] span{color:var(--line)}
+.legend,.controls,.choice,.range{display:flex;align-items:center;gap:9px}
+.legend{gap:17px;flex-wrap:wrap;margin:10px 0 6px;font-size:12px;color:var(--sub)}
+.legend span{display:flex;align-items:center;gap:6px}
+.legend small{font:inherit;margin-left:auto}
+.legend i{display:block;width:21px;border-top:2px solid var(--ink)}
+.legend .curve{border-color:var(--line)}
+.legend .proj{border-top:1px dashed var(--sub)}
+.legend .limit{border-top:2px dashed var(--aux)}
+svg{display:block;width:100%;font-family:inherit;overflow:visible;touch-action:pan-y pinch-zoom}
+svg text{font-size:8.3px;fill:var(--ink);font-variant-numeric:tabular-nums;paint-order:stroke;stroke:var(--paper);stroke-width:1.5px;stroke-linejoin:round}
+svg .small{font-size:7.7px;fill:var(--sub)}
+svg .point{font-size:8.1px;font-weight:620}
+svg .demand{fill:var(--line)}
+svg .lower{fill:var(--aux)}
+svg .focus{font-size:9.4px;font-weight:650}
+[hidden]{display:none!important}
+.controls{border-top:1px solid var(--hair);padding-top:10px;justify-content:space-between;flex-wrap:wrap}
+.choice{gap:4px}
+.choice button,.range button{border-radius:var(--radius,6px);border:1px solid var(--hair);padding:5px 12px;font-size:13px}
+.choice button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.choice label{margin-left:8px}
+.controls label{display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer}
+input{accent-color:var(--line)}
+.range{flex:1;min-width:0}
+input[type=range]{flex:1;min-width:40px}
+#readout{margin-top:9px;line-height:1.7;min-height:50px}
+#readout b{font-weight:660}
+#readout .hint{color:var(--sub);font-size:13px}
+@media(max-width:530px){
+  body{font-size:13px}
+  .steps button{font-size:12.5px;padding:6px 1px;min-height:40px}
+  .steps span{margin-right:3px;font-size:11px}
+  .legend{gap:9px;font-size:11px}.legend i{width:12px}.legend small{display:none}
+  .legend span{gap:4px}.choice{gap:3px}.choice button,.range button{padding:5px 8px}
+  svg text{font-size:12px}svg .small{font-size:11px}svg .point{font-size:11.5px}svg .focus{font-size:11.3px}
+  .controls{gap:6px}.controls label{font-size:12px}
+  #readout .hint{font-size:12px}
+}
+</style>
+</head>
+<body>
+<main aria-label="左半跨弯矩图的分步手绘示意">
+  <div class="steps" role="group" aria-label="作图步骤">
+    <button data-step="1"><span>1</span>定基线</button>
+    <button data-step="2"><span>2</span>画弯筋</button>
+    <button data-step="3"><span>3</span>连包络</button>
+    <button data-step="4"><span>4</span>画抗力</button>
+  </div>
+  <div class="legend" id="legend"></div>
+  <svg id="plot" role="img" viewBox="-34 -112 489 312" aria-label="左半跨上部弯起钢筋与下部弯矩包络、抵抗弯矩图"></svg>
+  <div class="controls">
+    <div id="choice" class="choice" role="group" aria-label="选择弯起钢筋">
+      <button data-index="-1">全部</button><button data-index="0">N3</button>
+      <button data-index="1">N4</button><button data-index="2">N5</button><button data-index="3">N6</button>
+    </div>
+    <label id="check"><input type="checkbox" id="lower" checked>阶梯下界</label>
+    <div class="range" id="range" hidden>
+      <button id="prev" aria-label="上一个包络点">上一点</button>
+      <input type="range" min="0" max="21" value="10" id="pick" aria-label="选择包络落点">
+      <button id="next" aria-label="下一个包络点">下一点</button>
+    </div>
+  </div>
+  <div id="readout" role="status" aria-live="polite"></div>
+  <noscript>用浏览器打开并启用脚本，或使用随附的 A4 手绘定位表。</noscript>
+</main>
+<script id="data" type="application/json">__M01_DATA__</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const {peak,bars,bends,levels,points} = JSON.parse($("data").textContent);
+const ink="var(--ink)", sub="var(--sub)", light="var(--hair)", blue="var(--line)", green="var(--aux)", bg="var(--paper)";
+const short = n => n.toFixed(1).replace(/\.0$/,"");
+const mobile = matchMedia("(max-width:530px)");
+const quarter = points.findIndex(p=>p.x===196);
+let step=4, selected=-1;
+$("pick").value=quarter;
+function show(){
+  const narrow=mobile.matches, stage=step, which=stage===2||stage===4?selected:-1;
+  const stairs=stage===4 && $("lower").checked;
+  const chosen=points[+$("pick").value];
+  const active = i => which===-1 || which===i;
+  document.querySelectorAll("[data-step]").forEach(el=>el.setAttribute("aria-pressed",Number(el.dataset.step)===stage));
+  document.querySelectorAll("[data-index]").forEach(el=>el.setAttribute("aria-pressed",Number(el.dataset.index)===selected));
+  $("choice").hidden=stage!==2 && stage!==4;
+  $("check").hidden=stage!==4;
+  $("range").hidden=stage!==3;
+  $("prev").disabled=chosen.x===0;
+  $("next").disabled=chosen.x===392;
+  $("pick").setAttribute("aria-valuetext",`右移 ${chosen.x} 毫米，下量 ${chosen.h.toFixed(2)} 毫米`);
+  const kinds = {
+    1:[["","梁轮廓"],["proj","中心线"],["","一大格 10 mm"]],
+    2:[["","弯起钢筋"],["proj","投影线"],["limit","下切点 T"]],
+    3:[["curve","弯矩包络"],["","● 主点"],["","○ 加密点"]],
+    4:[["curve","弯矩包络"],["","抵抗折线"],[stairs?"limit":"proj",stairs?"水平段下界":"抗力延长线"]]
+  };
+  $("legend").innerHTML=kinds[stage].map(([cl,name])=>'<span>'+((stage===1&&name.startsWith("一"))||(stage===3&&cl==="")?"":'<i class="'+cl+'"></i>')+name+'</span>').join("")+'<small>纸面量距 · mm</small>';
+  const out=[];
+  function path(d,color=ink,width=.7,dash="",opacity=1){
+    out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash||'none'}" opacity="${opacity}"/>`);
+  }
+  const seg=(x,y,u,v,...args)=>path(`M${x} ${y}L${u} ${v}`,...args);
+  function label(x,y,t,cl="",anchor="middle"){
+    out.push(`<text class="${cl}" x="${x}" y="${y}" dominant-baseline="central" text-anchor="${anchor}">${t}</text>`);
+  }
+  function dot(x,y,c=ink,r=1.9,fill=bg){
+    out.push(`<circle cx="${x}" cy="${y}" r="${r}" stroke="${c}" fill="${fill}" stroke-width="1.1"/>`);
+  }
+  function square(x,y,c=ink){
+    out.push(`<rect x="${x-1.7}" y="${y-1.7}" width="3.4" height="3.4" fill="${c}"/>`);
+  }
+  const note=(a,b)=>{$("readout").innerHTML=`<b>${a}</b><div class="hint">${b}</div>`};
+  for(let x=0;x<=390;x+=10)seg(x,-90,x,185,light,x%50 ? .26 : .52);
+  for(let y=-90;y<=180;y+=10)seg(0,y,392,y,light,y%50 ? .26 : .52);
+  for(const [x,txt] of [[0,"左支座"],[196,"四分点"],[392,"跨中"]]){
+    seg(x,-97,x,186,sub,.48,"4 2 1 2",.7);
+    label(x,-104,txt,"point");
+  }
+  path("M-7.2 -90H392V-30H-7.2Z",ink,.82);
+  seg(-7.2,-60,392,-60,sub,.56,"6 2 1 2");
+  path("M0 -30L-4 -25H4Z M-5 -24H5",ink,.65);
+  path("M0 186V0H395",ink,.9);
+  label(-30,-1,"h ↓","small","start");label(402,-1,"x / mm","small","start");
+  for(const x of (narrow?[0,80,160,196,240,320,392]:[0,40,80,120,160,196,240,280,320,360,392])){
+    seg(x,0,x,-3,sub,.8);
+    label(x,narrow?-8:-10,x,"small");
+  }
+  for(let h=20;h<185;h+=narrow?40:20) label(-6,h,h,"small","end");
+  if(stage===1){
+    for(const [y,name] of [[-90,"梁顶 30"],[-60,"梁轴 60"],[-30,"梁底 90"],[0,"零线 120"]]){
+      label(402,y===0?12:y,name,"point","start");
+    }
+    label(196,68,"纸面横距  x = u / 25","focus");
+    label(196,91,"从零线向下  h = M / 20","focus demand");
+    note("支座中心距网格左边 30 mm，梁端再向左伸 7.2 mm。","由网格上边向下量 30、60、90、120 mm，依次定梁顶、梁轴、梁底和零线。支座至跨中 392 mm。");
+  }
+
+  if(stage>=2){
+    bars.forEach((d,i)=>{
+      const over=i>=2&&i<=5;
+      path(d,over&&which===i-2?blue:ink,over&&which===i-2?1.7:.72,"",over&&!active(i-2) ? .22 : .94);
+    });
+    bends.forEach((r,i)=>{
+      if(!active(i))return;
+      const n=i+3, y=r.y-90,c=which===i?blue:ink;
+      label(r.C-8,-51,"N"+n,"point");
+      dot(r.C,-60,c,1.9);square(r.B,y,c);
+      seg(r.T,y-2.4,r.T,y+2.4,green,1.2);
+      if(which===i){
+        dot(r.U,-90+r.yt,c,2);
+        label(r.U+12.5,-79,"U"+n,"point demand","start");
+        label(r.C+5,-67,"C"+n,"point demand","start");
+        label(r.B-5,-22,"B"+n,"point","end");
+        label(r.T+4,-22,"T"+n,"point lower","start");
+      }
+      const lim=stage===4?levels[i].h:0;
+      const end=stage===4?levels[i+1].h:0;
+      if(stage!==3){
+        seg(r.C,-60,r.C,lim,sub,which===i ? .88 : .52,"2.6 2.1");
+        seg(r.B,y,r.B,end,sub,which===i ? .88 : .52,"2.6 2.1");
+        if(which===i&&(stairs||stage===2))seg(r.T,y,r.T,end,green,.76,"1 2.4");
+      }
+    });
+    label(292,-73,"N1、N2 通长","small");
+    label(292,-49,"N3～N6 依次弯起","small");
+  }
+  if(stage===2){
+    if(which<0){
+      label(196,60,"C 在梁轴上，B 是理论下折点","focus");
+      label(196,84,"T 是下弧与水平段的切点","focus lower");
+      note("选一排弯筋，按支座向右量出 U、C、B、T。","在梁轴上定 C，过 C 画 45° 斜线。上、下延长线分别通过 U、B，圆弧在 T 接入水平段。");
+    }else{
+      const r=bends[which], n=which+3;
+      label(196,44,`N${n}  横向从支座向右量`,"focus");
+      label(196,66,`U  ${short(r.U)}     C  ${short(r.C)}     B  ${short(r.B)}     T  ${short(r.T)}`,"focus demand");
+      label(196,90,`距梁顶  U 为 ${short(r.yt)}，C 为 30，B、T 为 ${short(r.y)} mm`,"point");
+      note(`N${n}   U${n}、C${n}、B${n} 在同一条 45° 直线上。`,
+        n===3?"上端在支座处转向翼板。下部从理论折点向右到 T3，再接水平段。":"上端水平段在 U 左侧。下弧在 B 的右侧接入水平段，T 决定下界换级位置。");
+    }
+  }
+  if(stage===4){
+    levels.forEach(({h,mu,cross},i)=>{
+      const start=i<4?bends[i][stairs?"T":"C"]:392;
+      seg(start,h,399,h,sub,.48,"4 2.4",.75);
+      if(which<0||i===which||i===which+1)label(403,h,mu.toFixed(2),"point","start");
+    });
+    label(403,48,"kN·m","small","start");
+    let line=`M0 0V${levels[0].h}`;
+    bends.forEach(({C,B},i)=>{line+=`H${C}L${B} ${levels[i+1].h}`});
+    path(line+"H392",ink,1.65,"",which<0?1:.28);
+    bends.forEach((r,i)=>{
+      if(!active(i))return;
+      const n=i+3, h=levels[i].h, next=levels[i+1].h;
+      if(which===i){
+        const left=i?bends[i-1].B:0;
+        path(`M${left} ${h}H${r.C}L${r.B} ${next}H${i===3?392:bends[i+1].C}`,ink,2);
+      }
+      if(stairs){
+        path(`M${r.C} ${h}H${r.T}V${next}`,green,1.12,"3.2 2");
+        seg(r.T,h-2.5,r.T,h+2.5,green,1.1);
+        if(which===i)label(r.T+5,h+6,"T"+n,"lower point","start");
+      }
+      dot(r.C,h);square(r.B,next);
+      if(!narrow||which===i){
+        label(r.C+2.0,h-7,"C"+n,"point","start");
+        label(r.B-3.3,next+7,"B"+n,"point","end");
+      }
+    });
+  }
+  if(stage>=3){
+    path(`M0 0Q196 ${peak/20} 392 ${peak/20}`,blue,1.74);
+    for(const {x,h,main} of points){
+      if(main||stage===3)dot(x,h,blue,main?1.55:1.22,main?blue:bg);
+    }
+    if(stage===3){
+      const {x,h}=chosen;
+      path(`M${x} 0V${h}H0`,blue,.94,"4 2.7");
+      dot(x,h,blue,3);
+      const lx=x>210&&x<360?(x<266?330:182):285;
+      label(lx,32,`x = ${x}     h = ${h.toFixed(2)}`,"focus demand");
+      label(lx,49,`M = ${(20*h).toFixed(2)} kN·m`,"point");
+      const tip=x===196?"四分点比 5000 刻度靠左 4 mm，两块曲线板在这里接顺。":
+        x===200?"此处对应 5000 刻度，四分点在左侧 4 mm。":
+        x>=360?"按下量值平顺接至跨中，最后一点切线水平。":
+        "先定实心主点，再用空心点校对。换曲线板时在 x = 196 接顺。";
+      note(`第 ${Number($("pick").value)+1} / 22 点　从支座向右 ${x} mm，从零线向下 ${h.toFixed(2)} mm。`,
+        `${chosen.main?"主点":"加密点"}　里程 u = ${25*x} mm。${tip}`);
+    }else{
+      for(const [i,l] of levels.entries()){
+        if(l.cross===null)continue;
+        dot(l.cross,l.h,blue,2.16);
+        label(l.cross+3,l.h-8,"abc"[i],"point demand","start");
+      }
+      label(392,peak/20-10,peak.toFixed(2),"point demand","end");
+      if(which<0){
+        label(286,36,"x 从支座向右量，h 从零线向下量","point");
+        label(286,53,"x = u / 25      h = M / 20","small");
+        note("从支座向下落到首档，实线经 C 斜连同号的 B。",stairs?
+          "虚线从 C 水平延伸到 T，再竖直到下一档。选择 N3～N6 可逐排核对。图中 x、h 是纸面距离。":
+          "各档水平抗力延长线与包络相交于 a、b、c。选择钢筋编号逐排查看投影。");
+      }else{
+        const r=bends[which], n=which+3, lo=levels[which], hi=levels[which+1];
+        label(280,31,"N"+n+"　纸面横距 x（mm）","point");
+        label(280,48,"C"+n+"　"+short(r.C)+"　 B"+n+"　"+short(r.B)+(stairs?"　 T"+n+"　"+short(r.T):""),"focus demand");
+        const crossing=lo.cross===null?"此档延长线与包络无交点。":
+          `此档延长线在 x = ${short(lo.cross)} 处与包络交于 ${"abc"[which]}。`;
+        note(`N${n}　C${n}（${short(r.C)}, ${lo.h.toFixed(2)}）斜连到 B${n}（${short(r.B)}, ${hi.h.toFixed(2)}）。`,
+          `括号内为纸面右移、下量值，单位 mm。${stairs?"虚线在 x = "+short(r.T)+" 的 T"+n+" 处换级。":""}${crossing}`);
+      }
+    }
+  }
+  $("plot").innerHTML=out.join("");
+}
+document.querySelectorAll("[data-step]").forEach(el=>el.onclick=()=>{step=+el.dataset.step;show()});
+document.querySelectorAll("[data-index]").forEach(el=>el.onclick=()=>{selected=+el.dataset.index;show()});
+$("lower").onchange=show;
+$("pick").oninput=show;
+$("prev").onclick=()=>{$("pick").stepDown();show()};
+$("next").onclick=()=>{$("pick").stepUp();show()};
+mobile.addEventListener("change",show);
+show();
+</script>
+</body>
+</html>

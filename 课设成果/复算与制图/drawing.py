@@ -2,39 +2,32 @@
 图元坐标以毫米为单位。U、B 是理论折点，T 是进入水平段的实际切点。
 """
 
-from math import atan2, degrees, pi, sqrt, tan
+from math import pi, sqrt, tan
 
 import design as d
+import handplot
 from figures import tpoints
 from project import (
     BLANK,
     CAD,
     DETAIL,
     HAND,
-    MOMENT,
     MOMENT_SIZE,
     PAPER,
     PLAN,
     PLAN_SIZE,
-    PLOT,
     ROOT,
     read_data,
 )
 from sheet import (
     AUX,
     BL,
-    CY,
-    DK,
     FILL,
     FINE,
     INK,
-    MUT,
-    RED,
-    ST,
     SUB,
     TA,
     WHITE,
-    K,
     Sheet,
     attr,
     info,
@@ -156,342 +149,13 @@ def writing_sheets(dest, a):
         s.line(18, 27 + i * 10.9, 154.5, 27 + i * 10.9, 0.127, "#BCBCBC", (0.6, 0.94))
     s.finish()
 
-    s = Sheet(dest / PLOT, 210, 297, "M-01  米格图手绘定位表", actual_size=True)
-    p, f = a["p"], a["f"]
-    s.text(14, 15, "米格图手绘定位表", 6.25, "l", DK, True)
-    s.text(196, 15.3, "M-01    第 2 组    " + info.name + "    " + info.student, 3.35, "r", BL, True)
-    s.line(14, 22, 196, 22, 0.42, BL)
-    s.text(
-        14,
-        28.3,
-        "四开纸横放，纸面左上角为原点，X 向右，Y 向下。除弯矩 M 用 kN·m 外，数值均用 mm。",
-        3.5,
-        "l",
-    )
-    s.text(
-        14,
-        34.6,
-        "1∶25 画左半梁。横坐标 X = 30 + u/25，梁顶 Y = 29，梁轴 Y = 59，梁底 Y = 89。",
-        3.52,
-        "l",
-    )
-    s.text(
-        14,
-        41,
-        "端面 X = 22.8，支座 X = 30，跨中 X = 422。三处先作竖向细线，梁底排筋从下向上定位。",
-        3.5,
-        "l",
-    )
-
-    def head(y, label, note):
-        s.text(14, y, label, 4.12, "l", BL, True)
-        s.text(196, y, note, 3.14, "r", MUT)
-
-    head(51, "1    上图弯起钢筋", "Y 从梁顶向下换算，表内已加 29。四处 C 的 Y 均为 59。")
-    rows = [["编号", "X（U）", "Y（U）", "X（C）", "X（B）", "X（T）", "Y（B、T）", "下弧半径"]]
-    for v in g["bends"]:
-        rows.append(
-            [
-                v["id"],
-                num(30 + v["U"] / 25),
-                num(29 + v["yt"] / 25),
-                *[num(30 + v[k] / 25) for k in ("C", "B", "T")],
-                num(29 + v["y"] / 25),
-                num(v["R"] / 25),
-            ]
-        )
-    grid(s, 14, 56, [16, 23, 23, 23, 23, 23, 27, 24], [6.2] * 5, rows, font=3.24, shade=True)
-    s.text(
-        14,
-        92.4,
-        "U、B 是上下理论折点，C 是梁轴交点，T 是下弧与水平段的切点。N1、N2 的 Y 分别为 86.92、85.57。",
-        3.26,
-        "l",
-    )
-    head(102, "2    设计弯矩包络", "弯矩零线 Y = 116，正弯矩向下。每 10 mm 表示 200 kN·m。")
-    s.text(
-        14,
-        108.5,
-        f"M = {p['Md']:.4f} × [1 − (1 − u/9800)²]         Y = 116 + M/20        先复算控制点，再用曲线板平顺连接。",
-        3.45,
-        "l",
-    )
-    for i, points in enumerate([[*range(0, 5000, 500), 4900], [*range(5000, 10000, 500), 9800]]):
-        rows = [["里程 u", "纸面 X", "弯矩 M", "纸面 Y"]]
-        for u in points:
-            moment = p["Md"] * d.factor(u)
-            rows.append([str(u), num(30 + u / 25, 1), num(moment), num(116 + moment / 20)])
-        grid(s, 14 + 93 * i, 114, [20, 20, 26, 23], [6.05] * len(rows), rows, font=3.21, shade=True)
-    head(196, "3    抵抗弯矩折线", "a、b、c 为水平抗力延长线与包络的交点。无交点处留空。")
-    rows = [["底部钢筋", "抗力 M", "纸面 Y", "水平段起点 X", "水平段终点 X", "交点", "交点 X"]]
-    for i, r in enumerate(f["sec"]):
-        x0 = 30 + (0 if i == 0 else g["bends"][i - 1]["B"]) / 25
-        x1 = 30 + (d.H if i == 4 else g["bends"][i]["C"]) / 25
-        full = r["full"]
-        rows.append(
-            [
-                "N1～N" + str(i + 2),
-                num(r["Mu"]),
-                num(116 + r["Mu"] / 20),
-                num(x0),
-                num(x1),
-                "" if full is None else chr(97 + i),
-                "" if full is None else num(30 + full / 25),
-            ]
-        )
-    grid(s, 14, 201, [25, 27, 25, 32, 32, 17, 24], [6.22] * 6, rows, font=3.22, shade=True)
-    s.text(
-        14, 245, "由支座零点下引至首级抗力。每级画至 C，再斜连至下一级 B。末级水平画至跨中。", 3.44, "l"
-    )
-    s.text(
-        14,
-        251.6,
-        "另以虚线示仅计水平主筋的下界。每级从 C 延至 T，在 T 处竖直转入下一级，与上图对齐。",
-        3.44,
-        "l",
-    )
-    s.text(
-        14,
-        258.2,
-        "校核跨中包络切线水平、四分点弯矩等于跨中的 0.75 倍。最后补齐钢筋编号、比例、单位和图名。",
-        3.35,
-        "l",
-    )
-    s.line(14, 266, 196, 266, 0.28, ST)
-    s.text(14, 273, "横向校尺     100 mm", 3.58, "l", BL, True)
-    s.line(14, 281, 114, 281, 0.32, BL)
-    for i in range(11):
-        s.line(14 + i * 10, 281, 14 + i * 10, 281 - (4 if i % 5 == 0 else 2), 0.28, BL)
-    s.text(196, 273, "A4 定位表和四开米格纸均按实际大小打印。", 3.2, "r", MUT)
-    s.text(196, 280, "米格纸横向、竖向各量 10 大格，均应为 100 mm。", 3.2, "r", MUT)
-    s.finish()
+    handplot.locator(dest, a)
+    handplot.rulers(dest, a)
+    handplot.steps(dest, a, axial)
 
 
 def graph(dest, a):
-    f, p = a["f"], a["p"]
-    s = Sheet(
-        dest / MOMENT,
-        *MOMENT_SIZE,
-        "M-01  " + "第 2 组原题" + "  弯矩包络图与抵抗弯矩图",
-        actual_size=True,
-    )
-    millimetre_grid(s)
-    x, y, axis = 30, 29, 116
-    X = lambda u: x + u / 25
-    Y = lambda mm: y + mm / 25
-    P = lambda m: axis + m / 20
-    s.text(11, 12, "钢筋混凝土简支 T 梁", 5.9, "l", DK, True)
-    s.text(75, 12, "弯起钢筋布置、弯矩包络图与抵抗弯矩图", 4.75, "l", BL, True)
-    s.text(
-        208,
-        12,
-        "第 2 组原题" + f"    {p['name']}    {p['grade']}    翼端 {p['edge']}",
-        3.68,
-        "l",
-        RED,
-        True,
-    )
-    s.text(344, 12, f"{info.name}    {info.student}    {info.className}", 3.36, "l", K)
-    s.text(490, 12, "M-01   左半跨", 3.8, "r", DK, True)
-    for u, t in ((0, "左支座中心"), (4900, "焊接骨架纵剖面     1:25     右侧对称"), (9800, "跨中")):
-        s.text(X(u), 22.4, t, 3.44, bold=True, bg=True)
-    s.rect(X(-d.a), y, 399.2, 60, 0.36, K)
-    s.line(X(-d.a), Y(160), X(d.H), Y(160), 0.18, ST, (2, 1))
-    s.line(X(-d.a), Y(750), X(d.H), Y(750), 0.18, ST, (4, 1, 0.7, 1))
-    s.cl(x, y - 3, Y(1500) + 3)
-    s.cl(X(d.H), y - 3, Y(1500) + 3)
-    s.pin(x, Y(1500))
-    for i in range(1, 8):
-        axial(s, i, x, y, 25, wt=0.59 if i != 7 else 0.43, col=DK if i != 7 else ST)
-    s.text(318, y + 11.7, "N7     2Φ28  架立筋", 3.45, col=K, bg=True)
-    s.text(318, y + 41.3, "N1～N6    两片对称骨架，每片六排", 3.49, col=K, bg=True)
-    s.text(318, y + 48, "N1、N2 通长，N3～N6 依次弯起", 3.22, col=MUT, bg=True)
-    s.dy(y, Y(d.h), 16, X(-d.a), "1500", 3.16)
-    for i, r in enumerate(d.bends):
-        tx = X(r["U"] + 430)
-        ty = Y(r["yt"] + 430)
-        s.text(
-            tx + 2.4,
-            ty - 2.3,
-            r["id"] + "  2Φ" + str(r["d"]),
-            3.05,
-            col=BL,
-            bold=True,
-            angle=-45,
-            bg=True,
-        )
-        v0, v1 = P(f["sec"][i]["Mu"]), P(f["sec"][i + 1]["Mu"])
-        for q, yy, bot, col, dash in [
-            ("C", Y(750), v0, MUT, (3, 1, 0.5, 1)),
-            ("B", Y(r["y"]), v1, ST, (2, 1)),
-            ("T", Y(r["y"]), v1, CY, (1, 0.88)),
-        ]:
-            xx = X(r[q])
-            s.line(xx, yy, xx, bot, 0.18, col, dash)
-            s.circle(xx, yy, 0.65, 0.21, col, WHITE if q != "T" else CY)
-        s.text(X(r["C"]) - 2.2, Y(750) + 3.5, "C" + str(i + 3), 2.78, "r", MUT, bg=True)
-        s.text(X(r["B"]) - 1, Y(1500) + 2.8, "B" + str(i + 3), 2.73, "r", K, bg=True)
-        s.text(X(r["T"]) + 1, Y(1500) + 2.8, "T" + str(i + 3), 2.73, "l", CY, bg=True)
-    u0 = 0
-    for u in [r["B"] for r in d.bends] + [d.H]:
-        s.dx(X(u0), X(u), 98, 94, num(u - u0, 2), 3.04)
-        u0 = u
-    s.dx(x, X(d.H), 105, 98, "9800", 3.25)
-    s.text(x + 1, 110.4, "正弯矩向下    纵向 1 mm 表示 20 kN·m", 3.3, "l", BL, True, bg=True)
-    s.text(X(d.H), 110.4, "横向 1 mm 表示 25 mm    u 从支座向跨中量取", 3.05, "r", K, bg=True)
-    s.line(x, axis, X(d.H) + 7, axis, 0.35, DK)
-    s.arrow(X(d.H) + 7, axis, 0, 2.85, DK)
-    s.line(x, axis, x, 305, 0.35, DK)
-    s.arrow(x, 305, 90, 2.85, DK)
-    s.text(10, 116, "M / (kN·m)", 3.1, "l", K, True, bg=True)
-    s.text(X(d.H) + 8, axis + 4, "u/mm", 2.83, "r", K, bg=True)
-    for u in (0, 1000, 2000, 3000, 4000, 4900, 6000, 7000, 8000, 9000, 9800):
-        s.line(X(u), axis - 1, X(u), axis + 1, 0.26, K)
-        s.text(X(u) - (4.5 if u in [0, 9800] else 0), axis + 3.7, u, 2.79, bg=True)
-    for m in range(200, 3800, 200):
-        s.line(x - 1, P(m), x + 1, P(m), 0.26, K)
-        s.text(x - 3, P(m), m, 2.96, "r", K, bg=True)
-    for u in (4900, 9800):
-        s.cl(X(u), axis + 6, P(f["sec"][-1]["Mu"]), 0.2, ST)
-    for j, r in enumerate(f["sec"]):
-        yy = P(r["Mu"])
-        s.line(X(0 if j == 0 else d.bends[j - 1]["B"]), yy, 432, yy, 0.2, ST, (3, 1))
-        s.text(436, yy, num(r["Mu"]), 3.43, "l", DK, True, bg=True)
-        s.text(458, yy, f"N1～N{r['k']}    {2 * r['k']} 根", 3.16, "l", DK, bg=True)
-    # 下界只计 T 后的水平钢筋，教材折线由 C、B 控制。
-    for j, v in enumerate(d.bends):
-        y1, y2 = P(f["sec"][j]["Mu"]), P(f["sec"][j + 1]["Mu"])
-        s.line(X(v["C"]), y1, X(v["T"]), y1, 0.4, CY, (2.5, 0.85))
-        s.line(X(v["T"]), y1, X(v["T"]), y2, 0.43, CY, (2.5, 0.85))
-        s.circle(X(v["T"]), y1, 0.78, 0.28, CY, WHITE)
-    poly = [(x, axis), (x, P(f["sec"][0]["Mu"]))]
-    for j, r in enumerate(d.bends):
-        for letter, dy in [("C", 0), ("B", 1)]:
-            xx = X(r[letter])
-            yy = P(f["sec"][j + dy]["Mu"])
-            poly.append((xx, yy))
-            s.circle(xx, yy, 0.78, 0.23, DK, DK)
-            s.text(
-                xx - 1.35,
-                yy + (-3.5 if not dy else 3.65),
-                letter + str(j + 3),
-                3.0,
-                "r",
-                K,
-                True,
-                bg=True,
-            )
-    poly.append((X(d.H), P(f["sec"][-1]["Mu"])))
-    s.poly(poly, 0.64, DK)
-    s.poly([(X(u), P(p["Md"] * d.factor(u))) for u in range(0, 9801, 10)], 0.72, BL)
-    for j, r in enumerate(f["sec"]):
-        if r["full"] is not None:
-            xx, yy = X(r["full"]), P(r["Mu"])
-            s.circle(xx, yy, 1.08, 0.3, BL, WHITE)
-            s.text(xx + 2.3, yy - 3.55, chr(97 + j), 3.52, "l", BL, True, bg=True)
-    for u in (4900, 9800):
-        s.circle(X(u), P(p["Md"] * d.factor(u)), 0.94, 0.24, BL, BL)
-    s.text(
-        X(4900) + 2.3,
-        P(0.75 * p["Md"]) - 4,
-        "L/4    " + num(0.75 * p["Md"]),
-        3.2,
-        "l",
-        BL,
-        True,
-        bg=True,
-    )
-    s.line(X(d.H), P(p["Md"]), 432, P(p["Md"]), 0.35, BL)
-    s.text(436, P(p["Md"]), num(p["Md"]) + "    跨中设计弯矩", 3.16, "l", BL, True, bg=True)
-    s.text(322, 163, f"M(u) = {p['Md']:.4f} [1 - (1 - u/9800)²]", 4.02, col=BL, bold=True, bg=True)
-    s.poly([(322, 167), (342, 179), (X(7800), P(0.958 * p["Md"]) - 1)], 0.26, BL)
-    s.arrow(X(7800), P(p["Md"] * d.factor(7800)), 90, 2.92, BL)
-    s.text(113, 282, "抵抗弯矩图", 3.9, col=DK, bold=True, bg=True)
-    tx, ty = (
-        X(3900),
-        P(
-            f["sec"][3]["Mu"]
-            + (f["sec"][4]["Mu"] - f["sec"][3]["Mu"])
-            * (3900 - d.bends[-1]["C"])
-            / (d.bends[-1]["B"] - d.bends[-1]["C"])
-        ),
-    )
-    s.line(126, 282, tx, ty, 0.26, DK)
-    s.arrow(tx, ty, degrees(atan2(ty - 282, tx - 126)), 3, DK)
-    s.rect(435, 27, 55, 73, 0.28, ST)
-    s.text(439, 33, "线型与定位", 3.65, "l", DK, True)
-    for j, (lab, col, dash, w) in enumerate(
-        [
-            ("教材抵抗折线", DK, (), 0.63),
-            ("设计弯矩包络", BL, (), 0.69),
-            ("水平段抗力下界", CY, (2.5, 0.85), 0.45),
-            ("梁轴交点 C", MUT, (3, 1, 0.5, 1), 0.21),
-            ("理论下折点 B", ST, (2, 1), 0.2),
-            ("下部水平切点 T", CY, (1, 0.88), 0.21),
-        ]
-    ):
-        yy = 42 + 7.8 * j
-        s.line(439, yy, 451, yy, w, col, dash)
-        s.text(454, yy, lab, 3.07, "l", K)
-    s.text(439, 92, "3～6 与钢筋编号对应", 2.88, "l", MUT)
-    s.text(436, 110, "抗弯承载力 / kN·m", 3.46, "l", K, True, bg=True)
-    s.text(436, 118, "水平虚线是各级抗力延长线", 2.88, "l", MUT, bg=True)
-    s.text(436, 126, "小写字母表示与包络的交点", 2.88, "l", MUT, bg=True)
-    rows = [
-        [
-            "钢筋",
-            "上折点 U",
-            "梁轴交点 C",
-            "下折点 B",
-            "水平切点 T",
-            "弯后抗力",
-            "弯前抗力",
-            "不需要点",
-            "充分利用点",
-            "T 处需求",
-            "水平段余量",
-        ]
-    ]
-    for i, (r, t) in enumerate(zip(d.bends, f["tests"])):
-        rows.append(
-            [r["id"]]
-            + [num(r[k]) for k in ("U", "C", "B", "T")]
-            + [
-                num(t["Mu"]),
-                num(f["sec"][i + 1]["Mu"]),
-                (chr(97 + i) + "  " if t["un"] else "") + num(t["un"]),
-                (chr(98 + i) + "  " if t["uf"] else "") + num(t["uf"]),
-                num(t["M"]),
-                num(t["reserve"]),
-            ]
-        )
-    grid(
-        s, 11, 309, [16, 25, 26, 25, 26, 25, 25, 29, 29, 24, 26], [6.25] * 5, rows, font=3.05, shade=True
-    )
-    s.text(296, 311.5, "读图说明", 3.65, "l", DK, True, bg=True)
-    s.text(
-        296,
-        319,
-        "表中长度用 mm，弯矩用 kN·m。破折号表示该级抗力超过跨中需求，半跨内无交点。",
-        3.05,
-        "l",
-        K,
-        bg=True,
-    )
-    s.text(
-        296,
-        327,
-        "由跨中向支座读图。C 与 B 之间连斜线，另将 T 外侧提前扣除此排，按阶梯下界验算。",
-        3.05,
-        "l",
-        K,
-        bg=True,
-    )
-    s.text(296, 335, "原尺寸打印。右下校尺实长 100 mm。", 3.02, "l", MUT, bg=True)
-    s.line(388, 335, 488, 335, 0.39, DK)
-    for i in range(11):
-        s.line(388 + 10 * i, 335, 388 + 10 * i, 335 - (3 if i % 5 == 0 else 1.6), 0.3, DK)
-    s.finish()
+    handplot.moment(dest, a, millimetre_grid, axial)
 
 
 def title(s, which, a=None):
