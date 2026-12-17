@@ -4,7 +4,6 @@ python3 verify.py            增验 PDF 与 DXF 实体（需 PyMuPDF、ezdxf）
 刻意使用不同算法校验变形、应力、钢筋切点和包络。仅针对本题，不判断实际工程合规性。
 """
 from collections import Counter
-from itertools import groupby
 from math import ceil, floor, dist, hypot, isclose, pi, radians, sqrt, sin, cos
 from types import SimpleNamespace
 import argparse
@@ -12,7 +11,7 @@ from pathlib import Path
 
 from project import (ROOT, BOOK, CAD, MOMENT, PLAN, SCORE, GUIDE, AUDIT, TASK,
                      PLAN_SIZE, read_data, select, check_archive, release_files)
-from guide import guide, audit_record
+from guide import guide, audit_record, book_sections
 
 OUT = ROOT.parent
 db = read_data()
@@ -830,28 +829,59 @@ def cad(length):
     results.append(f'DXF  {sum(ids.values())} 条带编号中心线，含所有 14 种大样。最大净长差 {maxerror:.1e} mm，审计无错误或修复')
     results.append(f'DXF  1∶1 模型（{len(m_dims)} 处关联标注）与 A3 布局（{len(p_dims)} 处关联标注、GB 图框、零 WIPEOUT）及 {len(ties)} 道箍筋均已核对')
 
-def split_sections(pages, toc):
-    """按实际 PDF 书签与一级标题切分封面与正文各节，不依赖固定页码。"""
-    body_toc = [(t.split('　', 1)[0], ''.join(t.split()), pg) for _, t, pg in toc if t and t[0].isdigit()]
-    body_p = body_toc[0][2]
+def check_contents(doc, pages):
+    """按书签层级独立推算编号，逐行核对印刷目录、页脚、跳转坐标和正文标题。"""
+    toc = doc.get_toc(simple=False)
+    check(toc[0][:3] == [1, '目录', 2] and toc[1][2] == 3, '目录与正文书签顺序异常')
+    check(not any('任务书' in t or '指导书' in t for _, t, _, _ in toc), '计算书不应包含前置任务书或指导书')
+    body_p = toc[1][2]
+    contents = doc[1]
+    links = contents.get_links()
+    check(len(links) == len(toc) - 1, '目录条目与正文书签数量不符')
+    numbers = []
+    section_pages = {}
+    for (level, title, pg, dest), link in zip(toc[1:], links):
+        check(1 <= level <= min(4, len(numbers) + 1), f'书签层级跳级或越界 {title}')
+        numbers = numbers[:level - 1] + [numbers[level - 1] + 1 if level <= len(numbers) else 1]
+        key = '.'.join(map(str, numbers))
+        check(title.split(maxsplit=1)[0] == key, f'标题编号应为 {key}，实际为 {title}')
+        marker = ''.join(title.split())
+        check(marker in ''.join(pages[pg - 1].split()), f'书签所在页缺少正文标题 {title}')
+        printed = ''.join(contents.get_textbox(link['from']).split())
+        check(printed == marker + f'{pg - body_p + 1:02d}', f'目录标题或页码有误 {title}')
+        check(link.get('page') == pg - 1, f'目录跳转页有误 {title}')
+        # PyMuPDF 读取命名目标时的纵坐标以 PDF 左下角为原点。
+        y = link['to'].y
+        if link.get('nameddest'):
+            y = doc[pg - 1].rect.height - y
+        eq(y, dest['to'].y, f'目录跳转位置 {title}', ab=.1)
+        section_pages[key] = pg
+    check([k for k in section_pages if '.' not in k] == list('12345678'), '正文章号不符')
+    check({k.count('.') for k in section_pages} == {0, 1, 2, 3}, '目录未覆盖四级标题')
+    check(list(section_pages.values()) == sorted(section_pages.values()), '书签页码未单调递增')
+    results.append(f'计算书目录  四级编号、{len(links)} 条目录与正文标题、页码和书签跳转位置一致')
+
+    # 父节的数值及结论可以位于子节内，切分时保留子节内容。
+    sections = book_sections([item[:3] for item in toc])
     joined = ''.join(''.join(p.split()) for p in pages[body_p - 1:])
     sec = {}
     pos = 0
     indices = []
-    for key, marker, _ in body_toc:
+    for key, title, _, _ in sections:
+        marker = ''.join(title.split())
         idx = joined.find(marker, pos)
         check(idx >= 0, f'计算书正文缺少标题 {marker}')
-        indices.append((key, idx))
+        indices.append(idx)
         pos = idx + len(marker)
-    for (key, start), (_, end) in zip(indices, indices[1:] + [(None, len(joined))]):
-        sec[key] = joined[start:end]
+    indices.append(len(joined))
+    for i, (key, _, _, stop) in enumerate(sections):
+        sec[key] = joined[indices[i]:indices[stop]]
     sec['cover'] = ''.join(pages[0].split())
-    return body_p, body_toc, sec
+    return body_p, section_pages, sec
 
 
-def check_conclusions(doc, pages, body_p, ch8_p, sec):
+def check_conclusions(doc, section_pages, sec):
     """正文各节要写出判定。总结表逐项核对比较式、判定及其动态回链目标。"""
-    compact_pages = [''.join(text.split()) for text in pages]
     statements = {
         '2.1': ('满足初算要求',),
         '2.2': ('主筋横向净距满足要求', '跨中抗弯满足要求', '满足最小配筋率要求', '满足构造要求'),
@@ -870,28 +900,19 @@ def check_conclusions(doc, pages, body_p, ch8_p, sec):
         for phrase in phrases:
             check(phrase in sec[key], f'计算书第 {key} 节缺少结论或适用条件 {phrase}')
 
-    def page_of(marker):
-        matches = [p for p in range(body_p, len(pages) + 1) if marker in compact_pages[p - 1]]
-        check(matches, f'计算书正文未找到目标位置 {marker}')
-        return matches[0]
-
     # 校验打印出的判定，不用取整后的差值推断结论。
-    rows = [('flex', 2, 2, '2.2', page_of('2跨中抗弯承载力')),
-            ('reserve', 2, 0, '3.4', page_of('2下切点抗弯复核')),
-            ('inclined', 2, 0, '3.5', page_of('2抗剪承载力')),
-            ('concrete', 2, 2, '4.2', page_of('4.2施工阶段应力验算')),
-            ('steel', 2, 0, '4.2', page_of('4.2施工阶段应力验算')),
-            ('tension', 3, 2, '4.2', page_of('4腹板主拉应力'))]
+    rows = [('flex', 2, 2, '2.2.2'), ('reserve', 2, 0, '3.4.2'),
+            ('inclined', 2, 0, '3.5.2'), ('concrete', 2, 2, '4.2'),
+            ('steel', 2, 0, '4.2'), ('tension', 3, 2, '4.2.4')]
     if db['控制值']['tie_check']:
-        rows.append(('tie_stress', 3, 3, '4.2', page_of('4腹板主拉应力')))
-    rows.extend([('crack', 5, 2, '5.3', page_of('5.3分段验算')),
-                 ('nominal', 5, 2, '5.3', page_of('5.3分段验算')),
-                 ('deflection', 2, 2, '6.2', page_of('2跨中长期挠度'))])
-    targets = [link['page'] + 1 for p in range(ch8_p, len(doc) + 1)
+        rows.append(('tie_stress', 3, 3, '4.2.4'))
+    rows.extend([('crack', 5, 2, '5.3'), ('nominal', 5, 2, '5.3'), ('deflection', 2, 2, '6.2.2')])
+    targets = [link['page'] + 1 for p in range(section_pages['8'], len(doc) + 1)
                for link in doc[p - 1].get_links() if link.get('page', -1) >= 0]
-    check(targets == [row[-1] for row in rows], f'主要验算结论的节号跳转错误：实际 {targets}，期望 {[r[-1] for r in rows]}')
+    expected_pages = [section_pages[row[-1]] for row in rows]
+    check(targets == expected_pages, f'主要验算结论的节号跳转错误：实际 {targets}，期望 {expected_pages}')
     summary = sec['8'].split('主要验算结论', 1)[1].split('8.2题设条件说明', 1)[0]
-    for key, digits, places, section, _ in rows:
+    for key, digits, places, section in rows:
         item = db['自动验算'][key]
         value, limit, unit = item['value'], item['limit'], item['unit']
         op = '>' if value > limit else '<' if value < limit else '='
@@ -933,23 +954,12 @@ def documents():
             check(doc.xref_get_key(doc.pdf_catalog(),'ViewerPreferences/PrintScaling')==('name','/None'),
                   'S-01 未指定按原尺寸打印')
         if no==2:
-            toc=doc.get_toc()
-            body_p,body_toc,book_sec=split_sections(pages,toc)
-            check(toc[0][1]=='目录' and toc[0][2]==2 and body_p==3,'目录与正文书签顺序异常')
-            check(not any('任务书' in t or '指导书' in t for _,t,_ in toc),'计算书不应包含前置任务书或指导书')
-            expected_keys=['1','2.1','2.2','3.1','3.2','3.3','3.4','3.5','4.1','4.2','5','6.1','6.2','7','8']
-            check([k for k,_,_ in body_toc]==expected_keys,'正文一级书签清单不符')
-            toc_pages=[row[2] for row in toc]
-            check(toc_pages==sorted(toc_pages),'书签页码未单调递增')
+            body_p,section_pages,book_sec=check_contents(doc,pages)
             body_n=len(pages)-body_p+1
             expected=[f'{n:02}' for n in range(1,body_n+1)]
             check([s.strip().splitlines()[-1] for s in pages[body_p - 1:]]==expected,'正文编页')
-            destinations=[i for i,_ in groupby(link['page']+1 for link in doc[1].get_links())]
-            expected_dest=[i for i,_ in groupby(row[2] for row in toc[1:])]
-            check(destinations==expected_dest,'目录实际跳转目标')
             check(all(len(s.strip())>150 for s in pages[2:]),'正文出现意外空页')
-            ch8_p=body_toc[-1][2]
-            check_conclusions(doc, pages, body_p, ch8_p, book_sec)
+            check_conclusions(doc, section_pages, book_sec)
         if no==3:
             check('图幅 500 × 350 mm' in pages[0],'M-01 图幅标注')
             check('网格 1 mm × 1 mm' in pages[0],'M-01 网格标注')
@@ -1077,8 +1087,11 @@ def main_check():
         check((OUT/GUIDE).read_text(encoding="utf-8")==guide(db, OUT/BOOK),"使用说明需要重新生成")
         course_dir = OUT.parent
         if (course_dir / "AGENTS.md").is_file() and (course_dir / TASK).is_file():
-            check((course_dir / AUDIT).read_text(encoding="utf-8") == audit_record(db, ROOT, OUT/BOOK),
-                  "课设成果核查记录需要重新生成")
+            # 临时核查记录不随正式成果提交。保留记录时仍逐字核对重排后的页码。
+            record = course_dir / AUDIT
+            expected_record = audit_record(db, ROOT, OUT/BOOK)
+            if record.exists():
+                check(record.read_text(encoding="utf-8") == expected_record, "课设成果核查记录需要重新生成")
         manifest=set(release_files(OUT).values())
         for folder,pattern in ((ROOT,"*.typ"),(ROOT/"插图","*.pdf"),(OUT,"*.dxf")):
             check(set(folder.glob(pattern))=={p for p in manifest if p.parent==folder and p.match(pattern)},

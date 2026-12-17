@@ -9,6 +9,9 @@
 #let sf = ("Source Han Sans","PingFang SC","Arial")
 #let bodyface = ("STIX Two Text","Songti SC","Source Han Sans")
 #let sans(it,sz:11pt,b:false,color:ink) = text(font:sf,size:sz,weight:if b {"bold"}else{"regular"},fill:color,it)
+#let section-number(it) = numbering(it.numbering, ..counter(heading).at(it.location()))
+#let section-link(target) = context link(target,section-number(query(target).first()))
+#let page-number(n) = if n < 10 {"0"+str(n)}else{str(n)}
 #let layout(body) = {
  set page(paper:"a4",margin:(left:24mm,right:19mm,top:23mm,bottom:21mm),
   header-ascent:30%,footer-descent:24%,
@@ -32,8 +35,7 @@
       v(1.9mm)
       [#info.name　#info.student #h(1fr) #info.title #h(1fr)
       #if p < body-p {[目 录]} else {
-        let n = p - body-p + 1
-        [#if n < 10 {"0"+str(n)}else{str(n)}]
+        page-number(p - body-p + 1)
       }]
     }
   })
@@ -44,14 +46,19 @@
  show math.equation: set text(font:("STIX Two Math","Source Han Sans"))
  show math.equation.where(block:true): set block(above:10pt,below:10pt)
  show math.equation.where(block:true): set par(leading:7.5pt)
- show heading.where(level:1): it => block(above:24pt,below:12pt,sticky:true)[#sans(it.body,sz:17pt,b:true)]
- show heading.where(level:2): it => block(above:18pt,below:9.5pt,sticky:true)[#sans(it.body,sz:12.5pt,b:true,color:accent)]
- show heading.where(level:3): it => block(above:14pt,below:7.5pt,sticky:true)[#sans(it.body,sz:11pt,b:true)]
+ set heading(numbering:"1.1.1.1",bookmarked:true)
+ show heading: it => {
+   let title = if it.numbering == none {it.body} else {[#section-number(it)　#it.body]}
+   let (size, color, above, below) = (
+     (17pt, ink, 24pt, 12pt),
+     (12.5pt, accent, 18pt, 9.5pt),
+     (11.5pt, ink, 14pt, 7.5pt),
+     (10.5pt, gray, 11pt, 6pt),
+   ).at(it.level - 1)
+   block(above:above,below:below,sticky:true)[#sans(title,sz:size,b:true,color:color)]
+ }
  body
 }
-#let head(title)=heading(level:1,outlined:true,bookmarked:true,title)
-#let sub(title)=heading(level:2,outlined:false,bookmarked:false,title)
-#let minor(title)=heading(level:3,outlined:false,bookmarked:false,title)
 #let cap(label)=block(width:100%,above:8.5pt,below:5.5pt,sticky:true)[#align(center,sans(label,sz:9.6pt,color:gray))]
 #let art(name,caption,w:100%)={
   block(width:100%,breakable:false,above:12pt,below:12pt)[
@@ -86,11 +93,27 @@
 ]
 #let row(a,b)=grid(columns:(35mm,1fr),inset:0pt,align:horizon,
  [#sans(a,sz:11.7pt,color:gray)],block(width:100%,inset:(bottom:2.1mm,left:2mm),stroke:(bottom:.55pt+gray))[#text(size:13.1pt,weight:"bold",b)])
-#let entry(title,pg,target,primary:false)=block(width:100%,above:0pt,below:0pt,height:if primary {8.95mm}else{8.1mm})[
-  #link(target)[#if primary {sans(title,sz:10.65pt,b:true,color:accent)}else{h(4.5mm);text(size:10.7pt,title)}
-  #box(width:1fr)[#repeat(gap:3pt)[#text(size:8pt,fill:rule)[.]]]
-  #sans(pg,sz:9.7pt,color:gray)]
-]
+// 目录与正文共用标题计数器，页码与正文页脚一致。
+#let contents-column(topics, body-p) = {
+  set par(leading:0pt,spacing:0pt,justify:false)
+  for (i, topic) in topics.enumerate() {
+    let level = topic.level
+    let target = topic.location()
+    let pg = page-number(target.page() - body-p + 1)
+    let title = [#section-number(topic)#h(.65em)#topic.body]
+    let styled = if level == 1 {sans(title,sz:11pt,b:true,color:accent)}
+      else if level == 2 {sans(title,sz:10pt,b:true)}
+      else {text(size:9.8pt,fill:if level == 3 {ink} else {gray},title)}
+    if i > 0 and level == 1 {v(2.5mm)}
+    link(target,block(width:100%,above:0pt,below:0pt,height:if level == 1 {7.6mm} else {6.45mm})[
+      #align(left+horizon)[
+        #h((level - 1) * 3mm)#styled
+        #box(width:1fr)[#line(length:100%,stroke:(paint:rule,thickness:.65pt,dash:"dotted"))]
+        #sans(pg,sz:9.2pt,b:level == 1,color:if level == 1 {accent} else {gray})
+      ]
+    ])
+  }
+}
 #let value(v,nd:2)={
   let m=calc.pow(10,nd)
   let num=int(calc.round(calc.abs(v)*m))

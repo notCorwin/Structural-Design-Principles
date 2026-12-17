@@ -7,6 +7,16 @@ from project import (BOOK, CAD, DATA, MOMENT, PLAN, SCORE, TASK, SLIDES, SNAPSHO
                      MOMENT_SIZE, PLAN_SIZE, ROOT, release_files, signature)
 
 
+def book_sections(toc):
+    """按书签层级给出各节的起点和下一同级或上级标题的索引，父节包含所有子节。"""
+    headings = [(level, title, pg) for level, title, pg in toc if title and title[0].isdigit()]
+    sections = []
+    for i, (level, title, pg) in enumerate(headings):
+        stop = next((j for j in range(i + 1, len(headings)) if headings[j][0] <= level), len(headings))
+        sections.append((title.split(maxsplit=1)[0], title, pg, stop))
+    return sections
+
+
 def book_layout(book_pdf=None):
     """直接读取已编译的 02 设计计算书 PDF 书签与页码，避免任何硬编码页数。"""
     path = Path(book_pdf) if book_pdf is not None else ROOT.parent / BOOK
@@ -24,16 +34,15 @@ def book_layout(book_pdf=None):
     finally:
         doc.close()
 
-    body_entries = [(title.split("　", 1)[0], title, pg) for _, title, pg in toc
-                    if title and title[0].isdigit()]
+    body_entries = book_sections(toc)
     body_p = body_entries[0][2]
     body_count = total - body_p + 1
 
-    # 判定每个正文一级节的起止 PDF 页：若下一节位于该页首行（非接续排版），则上一节止于前一页。
+    # 若下一节位于该页首行，上一节止于前一页。
     spans = {}
-    for idx, (key, title, start_p) in enumerate(body_entries):
-        if idx + 1 < len(body_entries):
-            _, next_title, next_p = body_entries[idx + 1]
+    for key, _, start_p, stop in body_entries:
+        if stop < len(body_entries):
+            _, next_title, next_p, _ = body_entries[stop]
             if next_p == start_p:
                 end_p = start_p
             else:
@@ -44,9 +53,6 @@ def book_layout(book_pdf=None):
         else:
             end_p = total
         spans[key] = (start_p, end_p)
-
-    s82_p = next((p for p in range(spans["8"][0], total + 1)
-                  if "8.2" in pages_text[p - 1] and "题设条件说明" in pages_text[p - 1]), spans["8"][0])
 
     def pdf_span(first, last=None):
         a = spans[first][0]
@@ -64,7 +70,7 @@ def book_layout(book_pdf=None):
 
     return SimpleNamespace(
         total=total, body=body_p, body_count=body_count,
-        s82=s82_p, spans=spans,
+        s82=spans["8.2"][0], spans=spans,
         pdf_span=pdf_span, footer=footer, pdf_range=pdf_range,
     )
 
