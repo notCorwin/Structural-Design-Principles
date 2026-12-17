@@ -711,6 +711,27 @@ def cad_support(bars):
     results.append('DXF  纵剖面与骨架左右两端的 N3 端头、N7 弯弧及斜段位置一致')
 
 
+def cad_n8_detail(page):
+    """核对 N8 大样的放大弯弧。下料长仍由 1:1 模型校验。"""
+    bars=[e for e in page.query('LWPOLYLINE[layer=="S-DIAG"]') if e.has_arc and len(e)==6]
+    check(len(bars)==1,'A3 缺少 N8 斜筋圆弧大样')
+    n8=next(i for i in db['弯筋'] if i['no']==8)
+    bar=bars[0]
+    top,first,slope,last,foot=bar.virtual_entities()
+    for arc in (first,last):
+        check(arc.dxftype()=='ARC','N8 大样上下端均应为圆弧')
+        eq(arc.dxf.radius*10,n8['R'],'N8 大样弯弧 1:10')
+        eq((arc.dxf.end_angle-arc.dxf.start_angle)%360,45,'N8 弯弧转角')
+    check(bar[1][4]<0<bar[3][4],'N8 大样弯弧方向')
+    eq(dist(top.dxf.start,top.dxf.end)*50,n8['legs'],'N8 上直段')
+    eq(dist(foot.dxf.start,foot.dxf.end)*50,n8['straight'],'N8 下直段')
+    diag=slope.dxf.end-slope.dxf.start
+    eq(diag.x,-diag.y,'N8 斜段方向')
+    eq((top.dxf.end.y-foot.dxf.start.y)*50,n8['y']-n8['ytop'],'N8 折点高差')
+    check(any('弯弧 1:10' in t.dxf.text for t in page.query('TEXT')),'N8 大样未标注弯弧比例')
+    results.append('DXF  N8 展开大样两端弯弧 1∶10，斜段方向、折点高差和两端直段均已核对')
+
+
 def cad(length):
     import ezdxf
     doc=ezdxf.readfile(OUT/CAD)
@@ -722,6 +743,7 @@ def cad(length):
     eq(ds.dxf.dimlfac,1.0,'TBEAM_MM 标注比例因子')
     check(ds.dxf.dimdsep==ord('.'),'TBEAM_MM 小数点分隔符')
     page=doc.layouts.get('S-01 A3')
+    cad_n8_detail(page)
     props=page.dxf_layout.dxf
     eq(props.paper_width,PLAN_SIZE[0]);eq(props.paper_height,PLAN_SIZE[1])
     eq(props.scale_numerator,props.scale_denominator)
@@ -907,6 +929,9 @@ def documents():
                 check(page.rect.contains(fitz.Rect(box[:4])),'文字超出图幅')
             pages.append(s)
         read[no]=pages
+        if no==4:
+            check(doc.xref_get_key(doc.pdf_catalog(),'ViewerPreferences/PrintScaling')==('name','/None'),
+                  'S-01 未指定按原尺寸打印')
         if no==2:
             toc=doc.get_toc()
             body_p,body_toc,book_sec=split_sections(pages,toc)
@@ -1020,7 +1045,7 @@ def documents():
     for r in main:
         contains(read[4][0],[f"2{r['id']}",f"{r['oblique']:.1f}",f"底直{r['straight']:.1f}(u={r['up']:.1f}/{r['low']:.0f})"],'S-01 弯筋大样')
     contains(read[4][0],[f"N3 上端距支座中心 {main[0]['start']:.2f}"],'S-01 梁端尺寸')
-    contains(read[4][0],['第 8.2 节',f"4Φ{cfg.d:g} + 2Φ{cfg.d7:g} 弯弧",'N9、N7',df['adopt'],df['quarter'],
+    contains(read[4][0],['弯弧 1:10','第 8.2 节',f"4Φ{cfg.d:g} + 2Φ{cfg.d7:g} 弯弧",'N9、N7',df['adopt'],df['quarter'],
                          *fmt(*amount['分级质量kg'].values(),amount['总kg']),f"{amount['混凝土m3']:.5f}",
                          str(edge),str(root),f'{projection:g}',f'{cfg.first:g}',f'{web/2-cfg.z:g}',f'{2*cfg.z:g}',str(web),
                          '1:50','横断面配筋 1:50',info['className'],info['teacher'],info['grade'],info['concrete']],'S-01')

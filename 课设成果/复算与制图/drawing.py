@@ -17,6 +17,7 @@ from reportlab.lib.units import mm
 import ezdxf
 from ezdxf.enums import TextEntityAlignment as TA
 from ezdxf import units as EU
+from ezdxf.math import bulge_to_arc
 
 # 两张图、CAD 模型及插图均读取本次计算书的同一份结果。
 data = read_data()
@@ -181,6 +182,27 @@ class Sheet:
             if dxf_fill and fill and fill not in (FILL,WHITE):
                 ha=self.lo.add_hatch(color=256,dxfattribs=attr(ly,.13))
                 ha.paths.add_polyline_path([self.xy(v) for v in pts],is_closed=True)
+    def curve(self,points,wt,col,ly):
+        """纸面坐标向下，凸度按 CAD 的向上坐标系给出。两种输出共用切点。"""
+        vertices=[(x,self.h-y,q) for x,y,q in points]
+        p=self.pdf
+        path=p.beginPath()
+        path.moveTo(*vertices[0][:2])
+        for (x,y,q),(xx,yy,_) in zip(vertices,vertices[1:]):
+            if not q:
+                path.lineTo(xx,yy)
+                continue
+            (cx,cy),a0,a1,r=bulge_to_arc((x,y),(xx,yy),q)
+            # ezdxf 总按逆时针返回起终角，顺时针弯弧从 a1 出发。
+            path.arcTo(cx-r,cy-r,cx+r,cy+r,math.degrees(a0 if q>0 else a1),
+                       math.degrees(4*math.atan(q)))
+        p.setLineWidth(wt)
+        p.setStrokeColor(HexColor(col))
+        p.setDash([])
+        p.drawPath(path,stroke=1,fill=0)
+        if self.lo is not None:
+            self.lo.add_lwpolyline(vertices,format='xyb',dxfattribs=attr(ly,wt))
+
     def rect(self,x,y,w,h,wt=.2,col=K,fill=None,ly='line'):
         self.poly([(x,y),(x+w,y),(x+w,y+h),(x,y+h)],wt,col,ly,True,fill)
     def circle(self,x,y,r,wt=.2,col=K,fill=None,ly='line',dxf_fill=True):
@@ -729,7 +751,7 @@ def draw_straight_list(S,x0,y0,dy,bx_off,bar_w,desc_w,font=1.88,k=1.0):
         S.text(bx1+1.3*k,yy,desc,font*.95,'l',AUX,limit=desc_w,ly='text')
 
 def draw_aligned_details(S,x_sup,x_mid,sc,cfg,*,k=1.0):
-    """按真实比例 1:sc（A3 为 1:50，A1 为 1:25）严格与上方纵图“长对正”展开 N1～N8 钢筋大样！"""
+    """N1～N8 按 1:sc 对正，N8 大样的弯弧单独标比例。"""
     wt_k=min(1.4,k)
     # 跨中公共对称轴贯穿 N6～N1，与上方纵剖面及骨架图跨中线同轴对齐
     S.cl(x_mid,cfg['sym_y0'],cfg['sym_y1'],.14*wt_k,SUB)
@@ -768,18 +790,34 @@ def draw_aligned_details(S,x_sup,x_mid,sc,cfg,*,k=1.0):
         S.text(mid_bot,yb_bar-2.0*k,f'底直 {i.straight:.1f}   (u={i.up:.1f} / {i.low:.0f})   L={i.length:.0f}',
                1.98*k,'c',INK,limit=x_mid-x_tang-4.0*k,ly='dim')
 
-    # 2) N7、N8 焊接斜筋按真实 1:sc 与上方骨架严格长对正！
+    # N7、N8 的切线交点与上方骨架对正，N8 仅在本大样放大弯弧。
+    n8_arc_scale=10
     for i,yt_e,tx_off,side_lbl in zip(extras,cfg['extra_ys'],cfg['extra_tx'],cfg['extra_side']):
-        pts=[(x_sup+px/sc,yt_e+(py-i.ytop)/sc) for px,py in profile(i)]
-        S.poly(pts,.36*wt_k,INK,'slant',dxf_fill=False)
-        xt0=x_sup+i.start/sc; xt1=x_sup+(i.up-i.cut)/sc
-        xb=x_sup+i.low/sc; xstop=x_sup+i.stop/sc; ybb=yt_e+(i.y-i.ytop)/sc
+        xu=x_sup+i.up/sc; xb=x_sup+i.low/sc; ybb=yt_e+(i.y-i.ytop)/sc
+        if i.no==8:
+            # 仅放大示意弯弧。保持两处切线交点、45° 斜率和上下直段的长度。
+            cut=i.cut/n8_arc_scale
+            delta=cut/sqrt(2)
+            xt1=xu-cut; xt0=xt1-i.legs/sc
+            xb_t=xb+cut; xstop=xb_t+i.straight/sc
+            q=tan(pi/16)
+            S.curve([(xt0,yt_e,0),(xt1,yt_e,-q),(xu+delta,yt_e+delta,0),
+                     (xb-delta,ybb-delta,q),(xb_t,ybb,0),(xstop,ybb,0)],.40*wt_k,INK,'slant')
+            radius=cut+2*k
+            diag=radius/sqrt(2)
+            S.curve([(xb-diag,ybb-diag,-tan(3*pi/16)),(xb+radius,ybb,0)],.14*wt_k,SUB,'dim')
+            S.text(xb+radius*.72,ybb-radius*.98,'135°',1.85*k,'l',AUX,ly='dim')
+        else:
+            pts=[(x_sup+px/sc,yt_e+(py-i.ytop)/sc) for px,py in profile(i)]
+            S.poly(pts,.36*wt_k,INK,'slant',dxf_fill=False)
+            xt0=x_sup+i.start/sc; xt1=x_sup+(i.up-i.cut)/sc
+            xb_t=xb; xstop=x_sup+i.stop/sc
+            S.poly(seq(xb,ybb,2.8*k,225,360,10),.12*wt_k,SUB,'dim',dxf_fill=False)
+            S.text(xb+1.5*k,ybb-2.8*k,'135°',1.72*k,'l',AUX,ly='dim')
         S.text((xt0+xt1)/2,yt_e-1.9*k,f'{i.legs:g}',1.82*k,'c',AUX,ly='dim')
-        S.text((xb+xstop)/2,ybb+2.0*k,f'{i.straight:g}',1.82*k,'c',AUX,ly='dim')
-        mx=x_sup+(i.up+i.low)/(2*sc); my=yt_e+(i.y-i.ytop)/(2*sc)
+        S.text((xb_t+xstop)/2,ybb+2.0*k,f'{i.straight:g}',1.82*k,'c',AUX,ly='dim')
+        mx=(xu+xb)/2; my=(yt_e+ybb)/2
         S.text(mx-1.6*k,my+1.4*k,f'{i.oblique:.1f}',1.8*k,'c',AUX,angle=-45,ly='dim')
-        S.poly(seq(xb,ybb,2.8*k,225,360,10),.12*wt_k,SUB,'dim',dxf_fill=False)
-        S.text(xb+1.5*k,ybb-2.8*k,'135°',1.72*k,'l',AUX,ly='dim')
         tx=tx_off; alg=side_lbl
         lines_e=[
             (f'{i.id}  {spec(i.no)}  R{i.R:g}  L={i.length:.1f}',True,INK),
@@ -788,8 +826,10 @@ def draw_aligned_details(S,x_sup,x_mid,sc,cfg,*,k=1.0):
             ('上焊N9，下焊'+('N2' if i.no==7 else 'N5')+'内侧',False,SUB),
         ]
         for jj,(txt_e,bld_e,col_e) in enumerate(lines_e):
-            S.text(tx,yt_e+cfg.get('extra_y0',1.2*k)+jj*cfg.get('extra_dy',3.9*k),
-                   txt_e,(1.95 if jj==0 else 1.82)*k,alg,col_e,bld_e,limit=cfg['extra_lim'],ly='text')
+            ty=yt_e+cfg.get('extra_y0',1.2*k)+jj*cfg.get('extra_dy',3.9*k)
+            width=S.text(tx,ty,txt_e,(1.95 if jj==0 else 1.82)*k,alg,col_e,bld_e,limit=cfg['extra_lim'],ly='text')
+            if i.no==8 and jj==0:
+                S.text(tx+width+.2*k,ty,f'（弯弧 1:{n8_arc_scale}）',1.82*k,'l',SUB,ly='text')
 
     # 3) N2、N1 通长主筋按真实 1:sc 半跨对称展开（90° 同心上弯，右端齐平 x_mid）
     for (no,rr,y_top_s,dim_x) in cfg['straight_mains']:
@@ -818,7 +858,7 @@ def build_notes():
 def paper():
     """S-01 A3（420 × 297 mm）：左半跨主体统一 1:50（长对正 + 高平齐）+ 1:10 下缘局部详图，同步输出双空间 DXF。"""
     doc,lo=paperdoc()
-    S=Sheet(OUT/PLAN,*PLAN_SIZE,'S-01  '+drawing_title,lo)
+    S=Sheet(OUT/PLAN,*PLAN_SIZE,'S-01  '+drawing_title,lo,actual_size=True)
     # 严格按 GB 50162 / GB/T 50001 A3（3 号图幅）：外图幅 420×297，内图框左装订边 25、上右下各 5。
     S.rect(.15,.15,PLAN_SIZE[0]-.3,PLAN_SIZE[1]-.3,.14,SUB,ly='border')
     S.rect(25,5,390,287,.70,INK,ly='border')
