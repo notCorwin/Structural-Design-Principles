@@ -1763,6 +1763,10 @@ def check_book(pdf, words, data):
     a, g = data["A"], data["g"]
     f, s, c, w = a["f"], a["s"], a["c"], a["w"]
     mid = f["sec"][-1]
+    bending = min(f["tests"], key=lambda row: row["Mu"] - row["M"])
+    shear = min(s["checks"], key=lambda row: row["vcs"] - row["V"])
+    flex_margin = f"{bending['Mu'] - bending['M']:.2f}kN·m"
+    shear_margin = f"{shear['vcs'] - shear['V']:.2f}kN"
     required(
         words[0],
         [
@@ -1804,6 +1808,7 @@ def check_book(pdf, words, data):
         "跨中正截面设计与复核": [
             f"{f['req']:.2f}",
             "12Φ28",
+            f"{f['trial'][1]['Mu']:.2f}kN·m",
             f"{f['trial'][1]['w']:.4f}",
             "8Φ32、2Φ25、2Φ22",
             "".join(f"{y:.2f}" for y in Y),
@@ -1813,6 +1818,8 @@ def check_book(pdf, words, data):
             f"{mid['Mu']:.2f}",
             f"{mid['xi']:.5f}",
             f"{f['minP']:.4f}%",
+            "底部保护层厚度均满足要求",
+            "跨中和支点均满足最小配筋率要求",
         ],
         "腹筋设计": [
             "图2半跨剪力包络",
@@ -1820,6 +1827,9 @@ def check_book(pdf, words, data):
             f"{s['lim']:.2f}",
             f"{s['share']:.2f}",
             f"{s['svmax']:.2f}",
+            f"最大实配箍距{g['sv2']}mm",
+            "最小配箍率也满足要求",
+            "无需另设斜筋",
             f"{len(ties)}道",
         ],
         "沿梁正截面与斜截面抗弯复核": [
@@ -1828,13 +1838,16 @@ def check_book(pdf, words, data):
             "不需要点",
             "充分利用点",
             "锚固投影",
+            "各排弯起位置均满足要求",
+            flex_margin,
             "第5.2.14条",
         ],
         "斜截面抗剪复核": [
             "斜截面水平投影",
             "式5.2.9-2",
             f"{len(s['checks'])}处斜截面",
-            f"{min(v['vcs'] - v['V'] for v in s['checks']):.2f}kN",
+            f"{shear['t']:.2f}mm",
+            shear_margin,
         ],
         "施工阶段应力验算": [
             "起吊内力",
@@ -1844,6 +1857,8 @@ def check_book(pdf, words, data):
             f"最下排钢筋拉应力{c['rows'][-1]['sb']:.2f}",
             f"{c['tau']:.4f}",
             f"{c['tie']:.4f}",
+            "起吊正应力由跨中控制",
+            "箍筋可承担全部主拉应力",
         ],
         "正常使用极限状态验算": [
             "最大裂缝宽度",
@@ -1858,13 +1873,14 @@ def check_book(pdf, words, data):
             f"{w['limit']:.2f}",
             f"{w['adopt']:.1f}",
             f"{w['quarter']:.1f}",
+            "须设预拱度",
+            "两支点预拱度为零",
         ],
         "单片主梁材料用量": [
             "钢筋展开长度",
             "钢筋质量与混凝土体积",
             f"{a['p']['vol']:.5f}",
             "设计总结",
-            f"{min(v['reserve'] for v in f['tests']):.2f}",
             "参考文献",
             "JTG3362—2018",
             "JTGD60—2015",
@@ -1904,6 +1920,25 @@ def check_book(pdf, words, data):
             found == count,
             f"{title} 三行等号对齐的公式应有 {count} 组，实有 {found} 组",
         )
+
+    # 单独核对设计总结，避免正文的表格或算式掩盖漏写的结论。
+    summary = body[8].partition("设计总结")[2].partition("参考文献")[0]
+    required(
+        summary,
+        [
+            "跨中配筋由裂缝宽度控制",
+            "8Φ32、2Φ25、2Φ22",
+            f"{len(ties)}道双肢φ8箍筋",
+            f"{bending['name']}下切点支座侧抗弯余量最小，为{flex_margin}",
+            f"距支座中心{shear['s']:g}mm的变箍处抗剪余量最小，为{shear_margin}",
+            "斜截面抗弯满足免算条件",
+            "起吊正应力和主拉应力均满足要求",
+            f"最大裂缝宽度{max(row['w'] for row in f['widths']):.4f}mm",
+            f"可变作用长期挠度{w['wq']:.2f}mm",
+            f"跨中向上预拱{w['adopt']:.1f}mm",
+        ],
+        "设计总结",
+    )
 
     sections = {}
     numbers = []
