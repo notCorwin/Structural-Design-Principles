@@ -10,7 +10,7 @@ import argparse
 import json
 import math as m
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import pairwise
 from pathlib import Path
 
@@ -1733,6 +1733,31 @@ def drawing_layout(ly, data):
     print(papercheck.check(papercheck.cad_segments(ly), ly.name))
 
 
+def aligned_formulas(page):
+    """同一公式的三个等号应在同一页、同一列，允许分式和根式撑高行距。"""
+    columns = defaultdict(list)
+    count = 0
+    for mark in sorted(page.search_for("="), key=lambda box: box.y0):
+        # 同一横坐标还可能出现行内赋值或另一道公式。
+        ys = columns[round(mark.x0, 2)]
+        if ys and not 10 < mark.y0 - ys[-1] < 50:
+            ys.clear()
+        ys.append(mark.y0)
+        if len(ys) == 3:
+            count += 1
+            ys.clear()
+    return count
+
+
+def check_destination(pdf, link, heading):
+    """命名目标的纵坐标从 PDF 底部起算，普通链接和书签从顶部起算。"""
+    _, title, pg, destination = heading
+    check(link.get("page") == pg - 1, "跳转页码错误 " + title)
+    point = link["to"]
+    y = pdf[pg - 1].rect.height - point.y if "nameddest" in link else point.y
+    check(abs(y - destination["to"].y) < 0.1, "跳转位置与书签不符 " + title)
+
+
 def check_book(pdf, words, data):
     """按目录逐章回读。核对成册页码、跳转位置及各表的行列顺序。"""
     a, g = data["A"], data["g"]
@@ -1847,9 +1872,9 @@ def check_book(pdf, words, data):
             "GB1499.2—2024",
         ],
     }
-    toc = pdf.get_toc()
-    heads = [(title, pg) for level, title, pg in toc if level == 1]
-    expected = [(f"{i} {title}", 6 + i) for i, title in enumerate(chapters, 1)]
+    toc = pdf.get_toc(simple=False)
+    heads = [(title, pg) for level, title, pg, _ in toc if level == 1]
+    numbered = heads[3:-2]
     check(
         heads[:3]
         == [
@@ -1857,28 +1882,57 @@ def check_book(pdf, words, data):
             ("《结构设计原理》课程设计 B 任务书", 3),
             ("《结构设计原理》课程设计 B 指导书", 6),
         ]
-        and heads[3:] == expected + [("设计总结", len(pdf)), ("参考文献", len(pdf))],
+        and [title for title, _ in numbered]
+        == [f"{i} {title}" for i, title in enumerate(chapters, 1)]
+        and numbered[0][1] == 7
+        and heads[-2:] == [("设计总结", len(pdf)), ("参考文献", len(pdf))],
         "计算书章节顺序或起页有误",
     )
+
+    # 章内可以换页。按相邻两章的起页划分，逐章核对计算和表格。
+    starts = [pg for _, pg in numbered] + [len(pdf) + 1]
+    formulas = (9, 21, 16, 4, 5, 18, 23, 5)
     body = {}
-    for i, ((title, pg), terms) in enumerate(zip(expected, chapters.values()), 1):
-        body[i] = required(words[pg - 1], [title, *terms], f"第 {pg} 页 {title}")
+    for i, ((first, after), terms, count) in enumerate(
+        zip(pairwise(starts), chapters.values(), formulas, strict=True), 1
+    ):
+        title = numbered[i - 1][0]
+        text = "".join(words[first - 1 : after - 1])
+        body[i] = required(text, [title, *terms], title)
+        found = sum(aligned_formulas(pdf[p - 1]) for p in range(first, after))
+        check(
+            found == count,
+            f"{title} 三行等号对齐的公式应有 {count} 组，实有 {found} 组",
+        )
+
+    sections = {}
+    numbers = []
+    for heading in toc[3:-2]:
+        level, title, _, _ = heading
+        check(1 <= level <= min(4, len(numbers) + 1), "标题跳级 " + title)
+        numbers = (numbers + [0])[:level]
+        numbers[-1] += 1
+        number = ".".join(map(str, numbers))
+        check(title.startswith(number + " "), "标题编号应为 " + number + " " + title)
+        sections[number] = heading
+    check(any(h[0] == 4 for h in sections.values()), "缺少四级标题")
+
     index = pdf[1]
     links = sorted(index.get_links(), key=lambda item: item["from"].y0)
-    check(len(links) == len(toc) - 1 == 33, "目录与书签条数不符")
-    for link, (_, title, pg) in zip(links, toc[1:]):
-        check(link.get("page") == pg - 1, "目录跳转错误 " + title)
+    check(len(links) == len(toc) - 1 == 43, "目录与书签条数不符")
+    for link, heading in zip(links, toc[1:]):
+        _, title, pg, dest = heading
+        check_destination(pdf, link, heading)
         required(index.get_textbox(link["from"]), [f"{title}{pg - 2:02d}"], "目录")
-        required(words[pg - 1], [title], "书签目标")
-    sections = {title.split()[0]: pg for _, title, pg in toc if title[0].isdigit()}
-    for page in pdf.pages(expected[0][1] - 1):
+        y = dest["to"].y
+        target = pdf[pg - 1].get_textbox((0, y, index.rect.width, y + 28))
+        required(target, [title], "书签目标")
+    for page in pdf.pages(starts[0] - 1):
         for link in page.get_links():
             if "page" in link:
                 section = page.get_textbox(link["from"]).strip()
-                check(
-                    sections.get(section) == link["page"] + 1,
-                    "正文节号跳转错误 " + section,
-                )
+                check(section in sections, "正文引用未知节号 " + section)
+                check_destination(pdf, link, sections[section])
     refs = {
         link["uri"].split("#")[0]
         for page in pdf
@@ -1956,7 +2010,7 @@ def pdfs(folder, data):
         BOOK: (
             210,
             297,
-            14,
+            18,
             ["设计计算书", "任务书", "指导书", "设计总结", "参考文献"],
         ),
         MOMENT: (

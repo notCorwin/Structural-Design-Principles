@@ -10,6 +10,9 @@
 #let bodyface = ("STIX Two Text","Songti SC","Source Han Sans")
 #let sans(it,sz:11pt,b:false,color:ink) = text(font:sf,size:sz,weight:if b {"bold"}else{"regular"},fill:color,it)
 #let section-number(it) = numbering(it.numbering, ..counter(heading).at(it.location()))
+#let heading-text(it) = if it.numbering == none {it.body} else {
+  [#section-number(it)#h(.7em)#it.body]
+}
 #let section-link(target) = context link(target,section-number(query(target).first()))
 #let page-number(n) = if n < 10 {"0"+str(n)}else{str(n)}
 #let layout(body) = {
@@ -48,17 +51,44 @@
  show math.equation.where(block:true): set par(leading:7.5pt)
  set heading(numbering:"1.1.1.1",bookmarked:true)
  show heading: it => {
-   let title = if it.numbering == none {it.body} else {[#section-number(it)　#it.body]}
+   let title = heading-text(it)
    let (size, color, above, below) = (
      (17pt, ink, 24pt, 12pt),
      (12.5pt, accent, 18pt, 9.5pt),
-     (11.5pt, ink, 14pt, 7.5pt),
-     (10.5pt, gray, 11pt, 6pt),
+     (11.5pt, ink, 13pt, 6pt),
+     (10.6pt, gray, 10pt, 5pt),
    ).at(it.level - 1)
    block(above:above,below:below,sticky:true,inset:(bottom:3pt))[#sans(title,sz:size,b:true,color:color)]
  }
  body
 }
+// 每项计算共用一个等号列。原式、代入式和结果作为整体分页。
+#let calculation(body) = block(width:100%,breakable:false,above:8pt,below:8pt)[
+  #show math.equation.where(block:true): set par(leading:6.3pt)
+  #body
+]
+#let steps(lhs, formula, numbers, result) = calculation($
+  #lhs &= #formula \
+       &= #numbers \
+       &= #result
+$)
+
+// 并列时两式共用行基线。按实际宽度分配间距，过宽时改为上下排列。
+#let pair(left, right) = calculation(std.layout(size => {
+  let (x, formula, numbers, result) = left
+  let (y, formula2, numbers2, result2) = right
+  let both(gap) = $ #x &= #formula & #h(gap) #y &= #formula2 \
+                       &= #numbers &            &= #numbers2 \
+                       &= #result  &            &= #result2 $
+  let gap = (size.width - measure(both(0pt)).width)/2
+  if gap >= 5pt {
+    both(calc.max(gap,10pt))
+  } else {
+    steps(..left)
+    steps(..right)
+  }
+}))
+
 #let cap(label)=block(width:100%,above:8.5pt,below:5.5pt,sticky:true)[#align(center,sans(label,sz:9.6pt,color:gray))]
 #let art(name,caption,w:100%)={
   block(width:100%,breakable:false,above:12pt,below:12pt)[
@@ -100,14 +130,14 @@
     let level = topic.level
     let target = topic.location()
     let pg = page-number(target.page() - body-p + 1)
-    let title = if topic.numbering==none {topic.body} else {[#section-number(topic)#h(.65em)#topic.body]}
+    let title = heading-text(topic)
     let styled = if level == 1 {sans(title,sz:11pt,b:true,color:accent)}
       else if level == 2 {sans(title,sz:10pt,b:true)}
-      else {text(size:9.8pt,fill:if level == 3 {ink} else {gray},title)}
-    if i > 0 and level == 1 {v(2.5mm)}
-    link(target,block(width:100%,above:0pt,below:0pt,height:if level == 1 {7.1mm} else {6.1mm})[
+      else {sans(title,sz:9.5pt,color:if level==3 {ink} else {gray})}
+    if i > 0 and level == 1 {v(1.1mm)}
+    link(target,block(width:100%,above:0pt,below:0pt,height:(5.95mm,5.1mm,4.85mm,4.8mm).at(level - 1))[
       #align(left+horizon)[
-        #h((level - 1) * 3mm)#styled
+        #h((level - 1) * 4.5mm)#styled
         #box(width:1fr)[#line(length:100%,stroke:(paint:rule,thickness:.65pt,dash:"dotted"))]
         #sans(pg,sz:9.2pt,b:level == 1,color:if level == 1 {accent} else {gray})
       ]

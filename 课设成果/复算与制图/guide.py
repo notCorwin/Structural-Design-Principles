@@ -23,21 +23,21 @@ from project import (
 )
 
 
-def pages(book):
+def pages(book, *, sections=False):
     import pymupdf
 
     with pymupdf.open(book) as doc:
         chapters = [
-            (re.sub(r"^\d+\s+", "", name), start)
+            (re.sub(r"^\d+(?:\.\d+)*\s+", "", name), start)
             for level, name, start in doc.get_toc()
-            if level == 1
+            if sections or level == 1
         ]
         return len(doc), chapters
 
 
 def guide(data, book):
-    total, chapters = pages(book)
-    starts = dict(chapters)
+    total, topics = pages(book, sections=True)
+    starts = dict(topics)
     first = starts["设计资料与作用效应组合"]
 
     def page(title):
@@ -98,15 +98,15 @@ def guide(data, book):
 
 | 核对项 | 一片内主梁 | PDF 页码 |
 | --- | --- | --- |
-| 基本、频遇、准永久弯矩 | {loads["Md"]:.4f}、{loads["Ms"]:.2f}、{loads["Ml"]:.2f} kN·m | {page("设计资料与作用效应组合")} |
-| 跨中纵筋与抗力 | 自下向上每排 2 根，直径 32、25、22、32、32、32 mm。面积 {bottom["As"]:.2f} mm²，抗弯承载力 {bottom["Mu"]:.2f} kN·m | {page("跨中正截面设计与复核")} |
-| 箍筋及弯起钢筋 | {len(g["ties"])} 道双肢 φ8。首箍距梁端 31 mm，至跨中依次为 105、2×95、74、26×80、60×125 mm。N1、N2 通长，N3～N6 成对弯起 | {page("腹筋设计")} |
+| 基本、频遇、准永久弯矩 | {loads["Md"]:.4f}、{loads["Ms"]:.2f}、{loads["Ml"]:.2f} kN·m | {page("跨中弯矩")} |
+| 跨中纵筋与抗力 | 自下向上每排 2 根，直径 32、25、22、32、32、32 mm。面积 {bottom["As"]:.2f} mm²，抗弯承载力 {bottom["Mu"]:.2f} kN·m | {page("纵筋布置")}、{page("承载力与配筋率")} |
+| 箍筋及弯起钢筋 | {len(g["ties"])} 道双肢 φ8。首箍距梁端 31 mm，至跨中依次为 105、2×95、74、26×80、60×125 mm。N1、N2 通长，N3～N6 成对弯起 | {page("箍筋布置与配箍率")} |
 | 沿梁抗弯 | {bending["name"]} 下切点靠支座侧正截面抗弯余量最小，为 {bending["reserve"]:.2f} kN·m。弯起位置和锚固见同页 | {page("沿梁正截面与斜截面抗弯复核")} |
 | 斜截面抗剪 | 共 {len(s["checks"])} 个起点，仅计混凝土和箍筋。距支座 {critical["s"]} mm 处余量最小，为 {critical["margin"]:.2f} kN | {page("斜截面抗剪复核")} |
-| 施工阶段 | 起吊跨中弯矩 {c["mp"]:.2f} kN·m。按等厚翼板计算，混凝土压应力 {lift["sc"]:.3f} MPa，最下排钢筋拉应力 {lift["sb"]:.2f} MPa | {page("施工阶段应力验算")} |
-| 最大裂缝宽度 | 跨中 {f["widths"][-1]["w"]:.4f} mm，Ⅱ-C 限值 0.20 mm | {page("正常使用极限状态验算")} |
-| 挠度与预拱 | 可变作用长期挠度 {w["wq"]:.2f} mm，限值 {w["limit"]:.2f} mm。预拱向上，跨中 {w["adopt"]:.1f} mm，四分点 {w["quarter"]:.1f} mm | {page("正常使用极限状态验算")} |
-| 混凝土及钢筋 | {loads["vol"]:.5f} m³。HRB400 为 {t["by"]["HRB400"]:.2f} kg，HPB300 为 {t["by"]["HPB300"]:.2f} kg，合计 {t["total"]:.2f} kg | {page("单片主梁材料用量")} |
+| 施工阶段 | 起吊跨中弯矩 {c["mp"]:.2f} kN·m。按等厚翼板计算，混凝土压应力 {lift["sc"]:.3f} MPa，最下排钢筋拉应力 {lift["sb"]:.2f} MPa | {page("起吊内力")}、{page("吊点负弯矩区")} |
+| 最大裂缝宽度 | 跨中 {f["widths"][-1]["w"]:.4f} mm，Ⅱ-C 限值 0.20 mm | {page("最大裂缝宽度")} |
+| 挠度与预拱 | 可变作用长期挠度 {w["wq"]:.2f} mm，限值 {w["limit"]:.2f} mm。预拱向上，跨中 {w["adopt"]:.1f} mm，四分点 {w["quarter"]:.1f} mm | {page("挠度验算")} |
+| 混凝土及钢筋 | {loads["vol"]:.5f} m³。HRB400 为 {t["by"]["HRB400"]:.2f} kg，HPB300 为 {t["by"]["HPB300"]:.2f} kg，合计 {t["total"]:.2f} kg | {page("钢筋质量与混凝土体积")} |
 
 ## 制作前重点复核
 
@@ -142,7 +142,7 @@ def guide(data, book):
 | 命令 | 核查范围 |
 | --- | --- |
 | `python3 verify.py --numbers` | 标准库独立复算，交叉核对主要计算及数量 |
-| `python3 verify.py` | 再读 PDF、目录、米格坐标、纸尺刻口、曲线板、分步图数据、CAD 尺寸和每根放样轴线 |
+| `python3 verify.py` | 核对 PDF 四级目录、公式对齐、米格坐标、纸尺刻口、曲线板、分步图数据、CAD 尺寸和每根放样轴线 |
 | `python3 -m unittest -v test_auto` | 检查误改题设、计算或出图数据时能否发现异常 |
 | `python3 rebuild.py --out 新目录 --zip 新文件.zip` | 另存一份完整成果，保留原目录 |
 | `python3 rebuild.py --update` | 重算、排版、校验并更新正式成果和 ZIP |
@@ -168,7 +168,9 @@ def audit_record(data, src, book):
     for title, page in chapters:
         if page < 3:
             continue
-        rows.append(f"| {title} | [{page}](<课设成果/{BOOK}#page={page}>) | {page - 2:02d} |")
+        rows.append(
+            f"| {title} | [{page}](<课设成果/{BOOK}#page={page}>) | {page - 2:02d} |"
+        )
     rows.extend(
         [
             f"""
@@ -214,5 +216,7 @@ def audit_record(data, src, book):
     for name, path in sorted(release_files(src.parent).items()):
         if src in path.parents and path.name not in (DATA, SNAPSHOT):
             continue
-        rows.append(f"| [{path.name}](<{name}>) | `{sha256(path.read_bytes()).hexdigest()}` |")
+        rows.append(
+            f"| [{path.name}](<{name}>) | `{sha256(path.read_bytes()).hexdigest()}` |"
+        )
     return "\n".join(rows) + "\n"
