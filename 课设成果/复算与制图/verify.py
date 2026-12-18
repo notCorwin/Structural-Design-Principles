@@ -1652,44 +1652,65 @@ def drawing_cells(data, first, read):
     project = data["项目"]
     title = "主梁配筋图" if first else "梁端及骨架放样详图"
     required(
-        read(310, 252, 374, 280),
-        [
-            project["name"],
-            project["student"],
-            project["school"],
-            project["department"],
-            "道桥渡2401班",
-            title,
-            "第2组原题",
-            "C35",
-            "HRB400",
-            "HPB300",
-        ],
-        "标题栏",
+        read(3, 212, 38, 286),
+        ["借（通）用件登记", "描图", "描校", "旧底图总号", "签字", "日期"],
+        "左侧登记栏",
     )
-    check(not read(390, 259, 410, 280).strip(), "签名区应留待本人及教师填写")
     cells(
-        310,
-        280,
-        [12, 20, 12, 20, 16, 20],
-        7,
+        256.6,
+        262,
+        [6.6, 6.6, 15.6, 12.9, 10.5],
+        4.2,
         0,
-        [
-            "图号",
-            "S-01" if first else "S-02",
-            "比例",
-            "见各图",
-            "日期",
-            project["date"],
-        ],
+        ["标记", "处数", "更改文件号", "签字", "日期"],
     )
+    required(
+        read(256.6, 266.2, 295.6, 286),
+        ["设计", "校对", "审核", "工艺", "标准化", "批准", "日期"],
+        "签字栏",
+    )
+    required(
+        read(308.8, 248.2, 362.8, 266.2),
+        [project[k] for k in ("school", "department", "className", "name", "student")],
+        "院系与姓名",
+    )
+    required(
+        read(362.8, 248.2, 409, 261.1),
+        [project["course"], "钢筋混凝土简支 T 梁"],
+        "课程与题名",
+    )
+    required(
+        read(362.8, 261.1, 409, 274),
+        [title, "第2组原题", "C35", "HRB400", "HPB300"],
+        "图名与材料",
+    )
+    cells(362.8, 274, [46.2], 12, 0, ["S-01" if first else "S-02"])
+    cells(308.8, 266.2, [27.3, 13.2, 13.5], 5.1, 0, ["图样标记", "重量", "比例"])
+    cells(295.6, 280.9, [13.2], 5.1, 0, [project["date"]])
+    cells(349.3, 271.3, [13.5], 9.6, 0, ["见各图"])
+    cells(
+        308.8,
+        280.9,
+        [9, 9.3, 9, 9, 8.7, 9],
+        5.1,
+        0,
+        ["共", "2", "张", "第", "1" if first else "2", "张"],
+    )
+    for zone in (
+        (38, 11, 126, 24.5),
+        (256.6, 248.2, 308.8, 262),
+        (269.8, 266.2, 282.7, 286),
+        (295.6, 266.2, 308.8, 280.9),
+        (308.8, 271.3, 349.3, 280.9),
+    ):
+        check(not read(*zone).strip(), f"图纸预留格 {zone} 应为空白")
     if first:
         steel = data["g"]["steel"]
         for i, r in enumerate(steel["rows"]):
             cells(
-                247,
-                132.7,
-                [12, 24, 20, 12, 11, 21, 21, 20, 19],
+                254,
+                135,
+                [11, 22, 19, 11, 10, 20, 20, 20, 19],
                 5,
                 i,
                 [
@@ -1705,9 +1726,9 @@ def drawing_cells(data, first, read):
                 ],
             )
         cells(
-            247,
-            197.7,
-            [30, 24, 25, 21, 34, 26],
+            254,
+            200,
+            [26, 23, 24, 22, 32, 25],
             6.3,
             0,
             [
@@ -1726,9 +1747,9 @@ def drawing_cells(data, first, read):
         stop = B[i] - trim[i] / m.sqrt(2)
         tail = "|z|=276.25～756.25" if i == 0 else f"u={a - 680:.2f}～{a:.2f}"
         cells(
-            153,
+            164,
             144,
-            [17, 18, 20, 24, 24, 26, 26, 24, 45, 27],
+            [15, 16, 19, 24, 23, 25, 25, 23, 44, 27],
             6.7,
             1 + i,
             [
@@ -1742,9 +1763,9 @@ def drawing_cells(data, first, read):
         bottom = 5 * max(bars[i + 1 : i + 3])
         top = bars[i + 2] * 5
         cells(
-            153,
+            164,
             196,
-            [23, 33, 33, 23],
+            [21, 30, 30, 21],
             6.3,
             i + 1,
             [
@@ -1765,10 +1786,10 @@ def drawing_cells(data, first, read):
     ):
         closest = min((groups[k] for k in pairs), key=lambda v: v["gap"])
         cells(
-            194,
-            261.5,
+            42,
+            260,
             [27, 27, 23, 31],
-            4.6,
+            4.7,
             1 + i,
             [
                 tag,
@@ -1779,6 +1800,182 @@ def drawing_cells(data, first, read):
         )
 
 
+def projection_geometry(outlines, g, scale):
+    """从实际轮廓反求基准。坐标向下，模型为整梁，纸面为半梁，均用毫米。"""
+    length = g["L0"] / (1 if scale == 1 else 2) / scale
+    width, height = g["bi"] / scale, g["h"] / scale
+    web, edge, root = g["b"] / scale, g["edge"] / scale, g["root"] / scale
+
+    def same(a, b):
+        return abs(a - b) < 0.001
+
+    def shape(points, expected, name):
+        check(
+            len(points) == len(expected)
+            and all(any(m.dist(p, q) < 0.001 for p in points) for q in expected),
+            name + " 的轮廓、位置或比例不符",
+        )
+
+    beams, cuts = [], []
+    for pts in outlines:
+        xs, ys = zip(*pts)
+        w = max(xs) - min(xs)
+        if len(pts) == 4 and same(w, length):
+            beams.append((min(ys), min(xs), pts))
+        if len(pts) == 8 and same(w, width):
+            cuts.append((min(xs), pts))
+    check(len(beams) == 2 and len(cuts) == 3, "须有纵剖面、俯视图和三个同尺度横断面")
+    (y, x, front), (p, _, plan) = sorted(beams, key=lambda v: v[0])
+    right, bottom = x + length, y + height
+    check(p > bottom, "俯视图应在纵剖面下方")
+    shape(front, [(a, b) for a in (x, right) for b in (y, bottom)], "纵剖面")
+    shape(plan, [(a, b) for a in (x, right) for b in (p, p + width)], "俯视图长对正")
+    last = right
+    for i, (left, pts) in enumerate(sorted(cuts, key=lambda v: v[0]), 1):
+        check(left > last, "横断面应在纵剖面右侧依次排开")
+        last = left + width
+        center = left + width / 2
+        expected = []
+        for sign in (-1, 1):
+            a, b = center + sign * width / 2, center + sign * web / 2
+            expected.extend([(a, y), (a, y + edge), (b, y + root), (b, bottom)])
+        shape(pts, expected, f"{i}-{i} 横断面高平齐、宽相等")
+    return x, y, p
+
+
+def sheet_projections(lines, data):
+    """在成品上检查外轮廓、上下剖切线和翼板网。同一检查适用于 PDF 和 CAD。"""
+
+    def edge_key(a, b):
+        return tuple(sorted(tuple(round(q, 3) for q in pt) for pt in (a, b)))
+
+    g = data["g"]
+    groups = defaultdict(set)
+    steel = set()
+    for tag, w, a, b in lines:
+        if abs(w - 0.13) < 0.001:
+            groups[tag].update((a, b))
+        elif abs(w - 0.35) < 0.001:
+            steel.add(edge_key(a, b))
+    scale = 50
+    left, top, plan = projection_geometry(groups.values(), g, scale)
+
+    def has(a, b, label):
+        edge = edge_key(a, b)
+        check(edge in steel, f"{label} 缺漏或错位 {edge}")
+
+    def x(u):
+        return left + (u + g["a"]) / scale
+
+    # 大样从下向上为 N1～N6。按下弯切点与跨中两端回读完整水平段。
+    runs = sorted(
+        (
+            (y, x0)
+            for (x0, y), (x1, y1) in steel
+            if y > plan + g["bi"] / scale
+            and y == y1
+            and x1 == round(x(H), 3)
+            and x1 - x0 > H / (2 * scale)
+        ),
+        reverse=True,
+    )
+    check(len(runs) == 6, "六排受力钢筋大样应与纵剖面跨中长对正")
+    for i, ((_, start), u) in enumerate(zip(runs, [-1.5, -1.5, *T], strict=True), 1):
+        near(start, x(u), f"N{i} 大样的水平段起点", tol=0.001)
+
+    for i, u in enumerate((0, H / 2, H), 1):
+        for y, depth in ((top, g["h"]), (plan, g["bi"])):
+            bottom = y + depth / scale
+            has((x(u), y - 4.4), (x(u), y - 0.8), f"断面 {i} 上剖切线")
+            has((x(u), bottom + 0.8), (x(u), bottom + 4.4), f"断面 {i} 下剖切线")
+    for u in g["wingX"]:
+        if u <= H:
+            has(
+                (x(u), plan + 30 / scale),
+                (x(u), plan + (g["bi"] - 30) / scale),
+                "N11 横筋",
+            )
+    for z in data["A"]["det"]["zs"]:
+        for sign in (-1, 1):
+            y = plan + (g["bi"] / 2 - sign * z) / scale
+            has((left + 30 / scale, y), (x(H), y), "N12 纵筋")
+
+
+def model_projections(model, data):
+    """用 1:1 混凝土轮廓与三维轴线独立核对模型里的二维投影。"""
+    outlines = [
+        [(u, -v) for u, v in ent.get_points("xy")]
+        for ent in model.query('LWPOLYLINE[layer=="S-CONC"]')
+        if ent.closed
+    ]
+    g = data["g"]
+    left, top, plan = projection_geometry(outlines, g, 1)
+    near(left, -g["a"], "立面梁端")
+    near(top, -g["h"], "立面梁顶")
+    center = -plan - g["bi"] / 2
+    for y in (g["h"] / 2, center):
+        stations = sorted(
+            e.dxf.start.x
+            for e in model.query('LINE[layer=="S-AXIS"]')
+            if e.dxf.start.x == e.dxf.end.x
+            and min(e.dxf.start.y, e.dxf.end.y) < y < max(e.dxf.start.y, e.dxf.end.y)
+        )
+        check(stations == [j * L / 4 for j in range(5)], "立面、俯视图分点未对正")
+
+    # 用空间放样反投影，避免仅核对图框却漏掉内部钢筋移位。
+    def key(points):
+        return tuple((round(u, 5), round(z, 5)) for u, z in points)
+
+    actual = Counter()
+    for e in model.query('LINE[layer=="S-MESH" | layer=="S-DIAG"]'):
+        if abs(e.dxf.start.y - center) <= g["bi"] / 2:
+            actual[key((p.x, p.y - center) for p in (e.dxf.start, e.dxf.end))] += 1
+    for e in model.query('LWPOLYLINE[layer=="S-PLAN-N3"]'):
+        actual[key((u, z - center) for u, z in e.get_points("xy"))] += 1
+    expected = Counter(
+        key((p.x, p.y - 5600) for p in e.points())
+        for e in model.query("POLYLINE")
+        if e.dxf.layer in {"3D-N03", "3D-N11", "3D-N12", "3D-N13"}
+    )
+    check(actual == expected, "俯视图 N3、N11～N13 与三维放样不一致")
+
+
+# 纸面毫米，从左上角起算。独立核对印刷尺寸，图线不得进入预留格和标题栏。
+SHEET_FRAMES = ((3, 3, 417, 294, 0.13), (38, 11, 409, 286, 0.7))
+
+
+def form_rules(lines):
+    """按成品尺寸核对底纸。线段次序和绘制方向不影响结果。"""
+    rows = (
+        (38, 126, [24.5]),
+        (3, 38, [212, 218, 224, 231.5, 237.5, 244.5, 251, 258, 264, 271.5, 278, 286]),
+        (256.6, 409, [248.2]),
+        (256.6, 308.8, [251.65, 255.1, 258.55, 262, 276.1]),
+        (256.6, 362.8, [266.2, 271.3, 280.9]),
+        (362.8, 409, [261.1, 274]),
+    )
+    columns = (
+        (11, 24.5, [126]),
+        (248.2, 286, [256.6, 308.8, 362.8]),
+        (248.2, 266.2, [263.2, 269.8, 285.4, 298.3]),
+        (266.2, 286, [269.8, 282.7, 295.6, 336.1]),
+        (266.2, 280.9, [349.3]),
+        (271.3, 280.9, [315.55, 322.3, 329.2]),
+    )
+    expected = {(x, y, u, y) for x, u, ys in rows for y in ys}
+    expected.update((x, y, x, v) for y, v, xs in columns for x in xs)
+    check(
+        len(lines) == len(expected) and set(lines) == expected,
+        "样纸登记栏、预留栏或标题栏线格不符",
+    )
+
+
+def content_bounds(x, y, u, v):
+    check(38 <= x <= u <= 409 and 11 <= y <= v <= 286, "图元超出内框")
+    check(x >= 126 or y >= 24.5, "占用左上留空栏")
+    check(u <= 256.6 or v <= 248.2, "图元占用右下标题栏")
+
+
 def drawing_page(page, data, first):
     ratio = 25.4 / 72
     paths = page.get_drawings()
@@ -1786,22 +1983,24 @@ def drawing_page(page, data, first):
     def coords(path):
         return tuple(round(v * ratio, 3) for v in path["rect"])
 
-    for path, target in zip(
-        paths[:2], [(30, 10, 410, 287), (310, 252, 410, 287)], strict=True
-    ):
+    for path, (x, y, u, v, w) in zip(paths[:2], SHEET_FRAMES, strict=True):
         check(
-            path["items"][0][0] == "re" and coords(path) == target, "图框或图标尺寸不符"
+            path["items"][0][0] == "re" and coords(path) == (x, y, u, v),
+            "内外图框尺寸不符",
         )
-        near(path["width"] * ratio, 0.7, "图框及图标外框线", tol=0.001)
+        near(path["width"] * ratio, w, "图框线宽", tol=0.001)
+    form_rules([coords(p) for p in paths[2:42]])
+    for path in paths[2:42]:
+        near(path["width"] * ratio, 0.13, "底纸线格线宽", tol=0.001)
     check(
         {round(v["width"] * ratio, 3) for v in paths if v["width"]}
         == {0.13, 0.35, 0.7},
         "线宽分组错误",
     )
     lines = set()
-    for geometry in paths:
+    for geometry in paths[42:]:
         x0, y0, x1, y1 = coords(geometry)
-        check(x0 >= 30 and y0 >= 10 and x1 <= 410 and y1 <= 287, "图元超出图框")
+        content_bounds(x0, y0, x1, y1)
         if geometry["width"] and y0 == y1:
             lines.add((x0, x1, y0, round(geometry["width"] * ratio, 3)))
     pairs = sum(
@@ -1809,21 +2008,31 @@ def drawing_page(page, data, first):
         for a, b, y, w in lines
         if w == 0.35 and (a, b, round(y + 1.65, 3), 0.13) in lines
     )
-    check(pairs == (12 if first else 9), "视图标题双下划线不符")
-    for run in page.get_texttrace():
+    check(pairs == (13 if first else 9), "视图标题双下划线不符")
+    # 取带实际横向缩放的字框，避免将长体字最后一字当成全宽字体。
+    spans = (
+        r
+        for b in page.get_text("dict")["blocks"]
+        for ln in b.get("lines", ())
+        for r in ln["spans"]
+    )
+    for run in spans:
         x0, y0, x1, y1 = (v * ratio for v in run["bbox"])
-        check(x0 >= 30 and y0 >= 10 and x1 <= 410 and y1 <= 287, "文字超出图框")
+        if 3 <= x0 and x1 <= 38 and 212 <= y0 and y1 <= 286:
+            continue
+        if 256.6 <= x0 and x1 <= 409 and 248.2 <= y0 and y1 <= 286:
+            continue
+        content_bounds(x0, y0, x1, y1)
 
     def read(x, y, X, Y):
         return page.get_textbox(tuple(v / ratio for v in (x, y, X, Y)))
 
     drawing_cells(data, first, read)
     check(papercheck.ink_check(page) > 160, "A3 字身及图线相交检查覆盖不足")
-    print(
-        papercheck.check(
-            papercheck.pdf_segments(page), "S-01 PDF" if first else "S-02 PDF"
-        )
-    )
+    segments = list(papercheck.pdf_segments(page))
+    if first:
+        sheet_projections(segments, data)
+    print(papercheck.check(segments, "S-01 PDF" if first else "S-02 PDF"))
 
 
 def drawing_layout(ly, data):
@@ -1839,16 +2048,43 @@ def drawing_layout(ly, data):
         ),
         "西文字体中出现中文符号",
     )
-    boxes = [v for v in ly.query('LWPOLYLINE[layer=="S-FRAME"]') if v.closed]
-    check(len(boxes) == 2, "CAD 图框和图标缺失")
-    for entity, (x, y, X, Y) in zip(
-        boxes, [(30, 10, 410, 287), (310, 252, 410, 287)], strict=True
-    ):
+    frame = ly.query('*[layer=="S-FRAME"]')
+    boxes = frame.query("LWPOLYLINE")
+    check(len(boxes) == 2, "CAD 内外图框缺失")
+    for entity, (x, y, X, Y, w) in zip(boxes, SHEET_FRAMES, strict=True):
         corners = {(x, y), (x, Y), (X, y), (X, Y)}
         actual = {(round(u, 4), round(297 - v, 4)) for u, v in entity.get_points("xy")}
         check(
-            actual == corners and entity.dxf.lineweight == 70, ly.name + " 图框及图标线"
+            entity.closed
+            and actual == corners
+            and entity.dxf.lineweight == round(w * 100),
+            ly.name + " 图框线",
         )
+    rules = []
+    for e in frame.query("LINE"):
+        p, q = e.dxf.start, e.dxf.end
+        check(e.dxf.lineweight == 13, "CAD 底纸线格线宽")
+        rules.append(
+            tuple(
+                round(t, 3)
+                for t in (
+                    min(p.x, q.x),
+                    297 - max(p.y, q.y),
+                    max(p.x, q.x),
+                    297 - min(p.y, q.y),
+                )
+            )
+        )
+    form_rules(rules)
+    check(
+        len(frame.query("TEXT")) == 25
+        and len(ly.query('TEXT[layer=="S-TITLE"]')) == 12,
+        "CAD 固定表头与填写内容须分层",
+    )
+    for e in styles:
+        if e.dxf.layer not in ("S-FRAME", "S-TITLE"):
+            x, y = e.dxf.align_point.x, 297 - e.dxf.align_point.y
+            content_bounds(x, y, x, y)
     texts = [
         (v.dxf.align_point.x, 297 - v.dxf.align_point.y, v.dxf.text) for v in styles
     ]
@@ -1857,7 +2093,14 @@ def drawing_layout(ly, data):
         return "".join(t for u, v, t in texts if x < u < X and y < v < Y)
 
     drawing_cells(data, first, read)
-    print(papercheck.check(papercheck.cad_segments(ly), ly.name))
+    segments = list(papercheck.cad_segments(ly))
+    frame_handles = {e.dxf.handle for e in frame}
+    for handle, _, (x, y), (u, v) in segments:
+        if handle not in frame_handles:
+            content_bounds(min(x, u), min(y, v), max(x, u), max(y, v))
+    if first:
+        sheet_projections(segments, data)
+    print(papercheck.check(segments, ly.name))
 
 
 def aligned_formulas(page):
@@ -2207,6 +2450,8 @@ def pdfs(folder, data):
                 "二级",
                 "Ⅱ-C冻融",
                 "主梁模板及纵剖面配筋图",
+                "主梁俯视图（翼板配筋）",
+                "主受力钢筋及弯起位置放大图",
                 "四分点",
                 "跨中",
                 "支座",
@@ -2485,7 +2730,7 @@ def verify_model(doc, data):
     check(doc.layout_names() == ["Model", "S-01 A3", "S-02 A3"], "布局名称变化")
     check(doc.dimstyles.get("TBEAM_MM").dxf.dimlfac == 1, "标注比例不正确")
     dims = []
-    for ly, target in zip(doc.layouts, [10, 37, 14]):
+    for ly, target in zip(doc.layouts, [14, 40, 14], strict=True):
         values = []
         for entity in ly.query("DIMENSION"):
             check(entity.dxf.dimstyle == "TBEAM_MM", "错误标注样式")
@@ -2518,7 +2763,10 @@ def verify_model(doc, data):
             )
             drawing_layout(ly, data)
             check(not ly.query("IMAGE WIPEOUT"), "不允许外部光栅或遮罩依赖")
+    model_projections(model, data)
     check({19600, 19960, 2100, 15000}.issubset(dims[0]), "模型空间实际尺寸")
+    check(dims[0].count(4900) == 4 and dims[1].count(4900) == 2, "俯视图分点尺寸")
+    check(dims[1].count(2100) == 4, "俯视图与横断面的翼板宽度")
     check(
         {
             9980,
@@ -2656,7 +2904,8 @@ def verify_model(doc, data):
         )
         near(length, target, "模型纵向投影长 " + r["id"])
     print(
-        "CAD 回读通过。462 根放样轴线、212 处双面焊、61 个原生尺寸、双布局与放样净空均已核对。"
+        f"CAD 回读通过。462 根放样轴线、212 处双面焊、{sum(map(len, dims))} 个原生尺寸、"
+        "双布局与放样净空均已核对。模型和 S-01 的主视、俯视及三个断面投影一致。"
     )
     print(f"212 处量规轴线已回读，计入焊位外包后的最小单侧净隙为 {measured:.2f} mm。")
 

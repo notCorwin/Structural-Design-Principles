@@ -459,6 +459,46 @@ class NumericalTests(unittest.TestCase):
         with patch.object(beam.d, "wing_x", sorted([*beam.d.wing_x, -109])):
             self.assertGreater(spatial.probe_access()["end"][0], 100)
 
+    def test_projection_registration(self):
+        """整组可平移。单个视图偏位、纵横变比或翼根移位应被检出。"""
+        front = [(0, 0), (199.6, 0), (199.6, 30), (0, 30)]
+        plan = [(0, 50), (199.6, 50), (199.6, 92), (0, 92)]
+        tee = [
+            (-21, 0),
+            (21, 0),
+            (21, 1.6),
+            (2, 3.2),
+            (2, 30),
+            (-2, 30),
+            (-2, 3.2),
+            (-21, 1.6),
+        ]
+        views = [front, plan] + [
+            [(cx + x, y) for x, y in tee] for cx in (230, 282, 334)
+        ]
+        g = self.data["g"]
+        shifted = [[(x + 7, y + 5) for x, y in pts] for pts in views]
+        self.assertEqual(verify.projection_geometry(shifted, g, 50), (7, 5, 55))
+        for view, dx, dy, scale in [
+            (1, 0.1, 0, 1),
+            (1, 0, -40, 1),
+            (1, 0, 0, 0.99),
+            (2, 0, 0.1, 1),
+            (3, 0, 0, 1.25),
+            (4, -52, 0, 1),
+        ]:
+            wrong = views.copy()
+            wrong[view] = [(x + dx, y * scale + dy) for x, y in views[view]]
+            with (
+                self.subTest(view=view, dx=dx, dy=dy, scale=scale),
+                self.assertRaises(ValueError),
+            ):
+                verify.projection_geometry(wrong, g, 50)
+        wrong = deepcopy(views)
+        wrong[2][3] = (232, 3.3)
+        with self.assertRaises(ValueError):
+            verify.projection_geometry(wrong, g, 50)
+
     def test_paper_gap(self):
         from papercheck import assess
 

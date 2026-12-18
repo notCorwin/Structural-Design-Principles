@@ -48,7 +48,7 @@ pdfmetrics.registerFont(
 pdfmetrics.registerFont(
     TTFont("b", fontpath("BEAM_BOLD", ["MiSans Medium.ttf", "HarmonyOS_SansSC_Regular.ttf"]))
 )
-# 施工图按 GB 50162—92。字体不随包分发，给 CAD 写入字体文件名。
+# 施工图的仿宋字体不随包分发，给 CAD 写入字体文件名。
 FS = next(
     (
         v
@@ -78,7 +78,7 @@ def paper_text(t, sz):
 
 
 def pen(ly, wt):
-    """纸空间仅三种线宽。外框 0.70，钢筋、剖切符号及粗线 0.35，构件轮廓和细线 0.13。"""
+    """纸空间仅三种线宽。内图框 0.70，钢筋、剖切符号及粗线 0.35，构件轮廓和细线 0.13。"""
     if not wt:
         return 0
     if ly == "border" and wt > 0.4:
@@ -109,6 +109,7 @@ SUB = "#333333"
 FINE = "#4D4D4D"
 LAYER = {
     "border": ("S-FRAME", 7, "Continuous", 70),
+    "title": ("S-TITLE", 7, "Continuous", 13),
     "conc": ("S-CONC", 7, "Continuous", 13),
     "hidden": ("S-HIDDEN", 8, "DASHED2", 13),
     "axis": ("S-AXIS", 8, "CENTER2", 13),
