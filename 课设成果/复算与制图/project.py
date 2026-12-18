@@ -13,6 +13,7 @@ LAUNCH = "一键复算.command"
 GUIDE = "00 使用与打印说明.md"
 SCORE = "01 课程设计评分表.pdf"
 BOOK = "02 设计计算书.pdf"
+INSERT = "02 任务书与指导书（装订附件）.pdf"
 MOMENT = "03 弯矩包络图与抵抗弯矩图（4开）.pdf"
 PLAN = "04 主梁配筋图（A3）.pdf"
 CAD = "04 主梁配筋图（可编辑）.dxf"
@@ -226,13 +227,12 @@ def envelope_factor(u, span):
 
 
 DETAIL = "05 梁端及骨架放样详图（A3）.pdf"
-DOCUMENTS = {"01-评分表.typ": SCORE, "02-计算书.typ": BOOK}
+DOCUMENTS = {"01-评分表.typ": SCORE, "02-计算书.typ": BOOK, "前置资料.typ": INSERT}
 SOURCES = (
     LAUNCH,
     *DOCUMENTS,
     "参数.typ",
     "版式.typ",
-    "前置资料.typ",
     "project.py",
     "design.py",
     "beam.py",
@@ -272,7 +272,7 @@ FIGURES = [
 
 def release_files(folder):
     src = folder / ROOT.name
-    files = [folder / name for name in (GUIDE, SCORE, BOOK, DETAIL)]
+    files = [folder / name for name in (GUIDE, *DOCUMENTS.values(), DETAIL)]
     files += [
         folder / name for name in (MOMENT, PLAN, CAD, PAPER, BLANK, DOTS, TILES, PLOT, RULERS, STEPS)
     ]

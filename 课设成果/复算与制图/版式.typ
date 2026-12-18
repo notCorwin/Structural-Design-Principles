@@ -15,14 +15,15 @@
 }
 #let section-link(target) = context link(target,section-number(query(target).first()))
 #let page-number(n) = if n < 10 {"0"+str(n)}else{str(n)}
-#let layout(body) = {
+#let layout(body, insert:false) = {
  set page(paper:"a4",margin:(left:24mm,right:19mm,top:23mm,bottom:21mm),
   header-ascent:30%,footer-descent:24%,
   header:context {
     let p=here().page()
-    if p>1 {
-      let body-p=query(<body>).first().location().page()
-      let cat=if p < body-p {"目录"} else if p < query(<guide>).first().location().page() {"任务书"} else if p < query(<design>).first().location().page() {"指导书"} else {"设计计算书"}
+    if insert or p>1 {
+      let cat=if insert {
+        if p < query(<guide>).first().location().page() {"任务书"} else {"指导书"}
+      } else if p < query(<design>).first().location().page() {"目录"} else {"设计计算书"}
       set text(font:sf,size:9pt,fill:gray)
       [#info.school　#info.course #h(1fr) #cat]
       v(2.25mm)
@@ -31,13 +32,13 @@
   },
   footer:context {
     let p=here().page()
-    if p>1 {
-      let body-p=query(<body>).first().location().page()
+    if insert or p>1 {
+      let body-p=if insert {1} else {query(<design>).first().location().page()}
       set text(font:sf,size:8.8pt,fill:gray)
       line(length:100%,stroke:.5pt+rule)
       v(1.9mm)
       [#info.name　#info.student #h(1fr) #info.title #h(1fr)
-      #if p < body-p {[目 录]} else {
+      #if insert {[附件 #page-number(p)]} else if p < body-p {[目 录]} else {
         page-number(p - body-p + 1)
       }]
     }
@@ -63,8 +64,8 @@
  body
 }
 // 每项计算共用一个等号列。原式、代入式和结果作为整体分页。
-#let calculation(body) = block(width:100%,breakable:false,above:8pt,below:8pt)[
-  #show math.equation.where(block:true): set par(leading:6.3pt)
+#let calculation(body) = block(width:100%,breakable:false,above:13pt,below:13pt)[
+  #show math.equation.where(block:true): set par(leading:8.5pt)
   #body
 ]
 #let steps(lhs, formula, numbers, result) = calculation($
@@ -105,6 +106,11 @@ $)
   #set text(size:9.8pt,fill:gray)
   #set par(leading:6.5pt,justify:false)
   #body
+]
+// 窄列的量名和单位分行，单位与列名在同一个表头单元格内。
+#let unit-head(name, unit) = [
+  #set par(leading:3.8pt)
+  #name#linebreak()#text(size:.92em,weight:"regular")[(#unit)]
 ]
 #let tab(cols,rows,sz:9.6pt,pad:6pt,al:auto,accent-row:-1,tabhead:true)=block(width:100%,above:9.5pt,below:9.5pt,breakable:rows.len() > 8)[
   #set text(font:sf,size:sz,fill:ink)

@@ -132,14 +132,30 @@ class NumericalTests(unittest.TestCase):
         except ImportError:
             self.skipTest("计算书链接回读需要 PyMuPDF")
         with pymupdf.open(pr.ROOT.parent / pr.BOOK) as pdf:
-            page = pdf[6]
+            start = next(p - 1 for _, title, p in pdf.get_toc() if title == "1.1 主梁与材料")
+            page = pdf[start]
             links = [item for item in page.get_links() if item.get("uri", "").endswith("#page=15")]
             self.assertTrue(links)
             for item in links:
                 pdf.xref_set_key(item["xref"], "A/URI", "(" + item["uri"].replace("#page=15", "#page=14") + ")")
             pdf.reload_page(page)
             with self.assertRaisesRegex(ValueError, "页码改变"):
-                verify.check_references(pdf, 6)
+                verify.check_references(pdf, start)
+
+    def test_book_units(self):
+        """漏写行内单位或省去表头倍率，均须在 PDF 回读时检出。"""
+        try:
+            import pymupdf
+        except ImportError:
+            self.skipTest("计算书单位回读需要 PyMuPDF")
+        with pymupdf.open(pr.ROOT.parent / pr.BOOK) as pdf:
+            words = [page.get_text() for page in pdf]
+            for original, altered in [("19960 mm", "19960"), ("10⁹ mm⁴", "mm⁴")]:
+                with self.subTest(original=original):
+                    changed = [text.replace(original, altered) for text in words]
+                    self.assertNotEqual(words, changed)
+                    with self.assertRaisesRegex(ValueError, "单位|倍率"):
+                        verify.check_book(pdf, changed, self.data)
 
     def test_group_2(self):
         for attr, v in [

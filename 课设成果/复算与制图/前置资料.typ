@@ -1,5 +1,7 @@
 #import "参数.typ": *
 #import "版式.typ": *
+#set document(title:info.course+" | 任务书与指导书",author:info.name)
+#show: content => layout(content, insert:true)
 #let sub(t)=block(sticky:true,above:11pt,below:6pt)[#sans(t,b:true,sz:12pt,color:accent)]
 #let meta()={
   block(width:100%,above:6pt,below:12pt,inset:(y:7pt),stroke:(top:.5pt+rule,bottom:.5pt+rule))[
@@ -11,7 +13,7 @@
 #set text(size:11.5pt)
 #set par(leading:10pt,spacing:10pt)
 #set enum(spacing:5pt,indent:0pt)
-#heading(numbering:none)[《结构设计原理》课程设计 B 任务书] <body>
+#heading(numbering:none)[《结构设计原理》课程设计 B 任务书]
 #align(center,sans(info.title,sz:13pt,b:true,color:accent))
 #meta()
 为达到毕业设计目标 4.3，能够进行体系、结构、构件（节点）或施工方案的分析、优化及设计，并体现创新意识。为达到目标 9.2，能主动和团队成员进行信息交流，具备合作共赢意识。
@@ -24,19 +26,21 @@
 #art("01-geometry","图 1　主梁横断面及计算简图（依原图重绘）",w:98%)
 #cap[表 1　主梁横断面参数]
 #tab((1.36fr,1.4fr,1.4fr,1fr,1fr,1fr,1fr,1fr),(
-  ([标准跨径],[预制场长度],[计算跨径],[$h$],[$b_i$],[$b$],[$h'_1$],[$h'_2$]),
+  (unit-head([标准跨径],[m]),unit-head([预制场长度],[m]),unit-head([计算跨径],[m]),
+   unit-head($h$,[mm]),unit-head($b_i$,[mm]),unit-head($b$,[mm]),unit-head($h'_1$,[mm]),unit-head($h'_2$,[mm])),
   ..src.sections,
 ),pad:6.2pt,accent-row:4)
-#mini[表 1 前三列以 m 计，其余各列以 mm 计。$b_i$ 为主梁间距。]
+#mini[$b_i$ 为主梁间距。]
 *2　荷载效应*　按承载能力极限状态计算的支点剪力见表 2。表中同时给出跨中截面最不利布载弯矩和承载能力极限状态跨中剪力。汽车弯矩分计入冲击和不计冲击两种。支座至跨中各截面，弯矩假定按抛物线分布，剪力按直线变化。
 
 #pagebreak()
 #set text(size:10.9pt)
 #set par(leading:7.4pt,spacing:7.6pt)
-#sub[表 2　截面设计的相关参数]
-#mini[跨径用 m，跨中各弯矩标准值用 kN·m，支点与跨中剪力设计值用 kN。]
+#sub[表 2　跨中弯矩标准值、剪力设计值及材料等级]
 #tab((.6fr,.65fr,1.2fr,1fr,1.24fr,1.18fr,1fr,1fr,1.16fr,1.4fr),(
- ([序号],[跨径],[恒载],[人群],[汽车\ 计冲击],[汽车\ 不计冲击],[支点\ 剪力],[跨中\ 剪力],[混凝土],[主筋等级]),
+ ([序号],unit-head([跨径],[m]),unit-head([恒载弯矩],[kN·m]),unit-head([人群弯矩],[kN·m]),
+  unit-head([汽车弯矩\ 计冲击],[kN·m]),unit-head([汽车弯矩\ 不计冲击],[kN·m]),
+  unit-head([支点剪力],[kN]),unit-head([跨中剪力],[kN]),[混凝土],[主筋等级]),
  ..src.groups.map(r=>(..r.slice(0,4),underline(r.at(4)),..r.slice(5,8),r.at(8).join("/"),r.at(9).join(linebreak()))),
 ),sz:8.2pt,pad:4.65pt,accent-row:info.group)
 ① 钢筋均采用焊接骨架。② 每个同学按要求选择相应序号数据进行设计计算。③ 箍筋采用 HPB300 级钢筋，弯起钢筋和斜筋采用与主筋相同等级的钢筋。④ 汽车荷载作用下的跨中弯矩标准值提供两个数值，加下划线的考虑冲击系数，未加下划线的不考虑冲击系数。

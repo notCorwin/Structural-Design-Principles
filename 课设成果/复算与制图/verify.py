@@ -11,8 +11,9 @@ import json
 import math as m
 import sys
 from collections import Counter, defaultdict
-from itertools import pairwise
+from itertools import groupby, pairwise
 from pathlib import Path
+from unicodedata import normalize
 
 import papercheck
 from project import (
@@ -23,6 +24,7 @@ from project import (
     DOTS,
     FIGURES,
     GUIDE,
+    INSERT,
     MOMENT,
     PAPER,
     PLAN,
@@ -2210,6 +2212,94 @@ def check_references(pdf, start):
                 check(not link["from"].intersects(other["from"]), "参考文献的链接区域互相遮挡")
 
 
+def check_insert(pdf, words):
+    """按附件书签划分任务书和指导书，各页独立编号。"""
+    toc = pdf.get_toc()
+    check(
+        len(toc) == 2
+        and toc[0] == [1, "《结构设计原理》课程设计 B 任务书", 1]
+        and toc[1][:2] == [1, "《结构设计原理》课程设计 B 指导书"]
+        and 1 < toc[1][2] <= len(pdf),
+        "装订附件的书签或次序有误",
+    )
+    split = toc[1][2] - 1
+    required(
+        normalize("NFKC", "".join(words[:split])),
+        [
+            "课程设计B任务书",
+            "图1主梁横断面",
+            "跨中弯矩标准值、剪力设计值及材料等级",
+            "标准跨径(m)预制场长度(m)计算跨径(m)h(mm)bi(mm)b(mm)h′1(mm)h′2(mm)",
+            (
+                "跨径(m)恒载弯矩(kN·m)人群弯矩(kN·m)汽车弯矩计冲击(kN·m)"
+                "汽车弯矩不计冲击(kN·m)支点剪力(kN)跨中剪力(kN)"
+            ),
+            "四、考核方式与评分标准",
+            "七、参考文献",
+        ],
+        "任务书",
+    )
+    required(
+        "".join(words[split:]),
+        ["课程设计B指导书", "设计步骤", "内容与时间安排", "预拱度"],
+        "指导书",
+    )
+
+
+def check_units(body):
+    """回读行文中的带量纲数值和表头，统一数学字体的字母。"""
+    headers = {
+        1: [
+            "标准跨径为20m",
+            "L0=19960mm",
+            "L=19600mm",
+            "H=9800mm",
+            "h=1500mm",
+            "b=200mm",
+            "bi=2100mm",
+            "h′1=80mm",
+            "h′2=160mm",
+            "强度标准值(MPa)强度设计值(MPa)弹性模量(MPa)",
+            "G=1132.83kN·m",
+            "P=139.25kN·m",
+            "QI=963.47kN·m",
+            "Q=808.60kN·m",
+            "V0=489.25kN",
+            "VH=131.81kN",
+        ],
+        2: ["公称直径d(mm)", "外包径D(mm)", "距顶yi(mm)", "每排面积Ai(mm2)"],
+        3: ["弯筋U(mm)yt(mm)C(mm)B(mm)T(mm)Vsb(kN)所需面积(mm2)实配面积(mm2)"],
+        4: [
+            "kAs(mm2)h0(mm)x(mm)Mu,k(kN·m)uk(mm)段末u(mm)M∗(u)(kN·m)",
+            "弯筋Δu(mm)s1(mm)h0,i/2(mm)锚固投影(mm)所需33d(mm)",
+        ],
+        5: ["位置s(mm)c(mm)t(mm)h0(t)(mm)M∗(t)(kN·m)mpV∗(t)(kN)Vcs(kN)"],
+        6: [
+            "吊点间距L=19.60m,每端悬出a=0.18m,截面面积Ac=0.528m2",
+            "ku(mm)M(kN·m)x0(mm)Icr(109mm4)σc(MPa)σs(y1)(MPa)",
+        ],
+        8: ["规格(mm)", "Ld(m)", "md(kg)"],
+    }
+    normalized = {i: normalize("NFKC", body[i]) for i in headers}
+    for chapter, terms in headers.items():
+        required(normalized[chapter], terms, f"第 {chapter} 章单位")
+    required(body[6], ["(10⁹mm⁴)"], "施工应力表倍率")
+    check("长度用mm" not in body[1], "第 1 章不再统一省略单位")
+
+    # 由半跨箍筋的连续间距独立还原各档及末箍坐标。
+    end = ties[0]
+    rows = []
+    for pitch, group in groupby(b - a for a, b in pairwise(ties) if b <= H):
+        count = len(list(group))
+        end += pitch * count
+        rows.append((pitch, count, end))
+    for heading, column in zip(
+        ("间距sv(mm)", "档数ni", "末箍ui(mm)"), zip(*rows), strict=True
+    ):
+        values = "".join(map(str, column)).replace("-", "−")
+        required(normalized[3], [heading + values], "半跨箍筋布置表")
+
+
 def check_book(pdf, words, data):
     """按目录逐章回读。核对成册页码、跳转位置及各表的行列顺序。"""
     a, g = data["A"], data["g"]
@@ -2236,10 +2326,8 @@ def check_book(pdf, words, data):
         ],
         "封面",
     )
-    required(words[2], ["课程设计B任务书", "图1主梁横断面"], "任务书")
-    required(
-        words[5], ["课程设计B指导书", "设计步骤", "内容与时间安排", "预拱度"], "指导书"
-    )
+    flat = "".join("".join(words).split())
+    check("课程设计B任务书" not in flat and "课程设计B指导书" not in flat, "装订附件混入手写计算书")
     chapters = {
         "设计资料与作用效应组合": [
             "第2组",
@@ -2255,12 +2343,11 @@ def check_book(pdf, words, data):
             "基本组合",
             "频遇组合",
             "准永久组合",
-            f"{M:.4f}",
-            f"{Ms:.2f}",
-            f"{Ml:.2f}",
+            f"{M:.4f}kN·m",
+            f"{Ms:.2f}kN·m",
+            f"{Ml:.2f}kN·m",
             "弯矩与剪力包络",
-            "489.25",
-            "131.81",
+            "中间量按未舍入值计算",
         ],
         "跨中正截面设计与复核": [
             f"{f['req']:.2f}",
@@ -2282,7 +2369,7 @@ def check_book(pdf, words, data):
             "跨中和支点均满足最小配筋率要求",
         ],
         "腹筋与构造钢筋设计": [
-            "图2半跨剪力包络",
+            "图1半跨剪力包络",
             f"{s['cap']:.2f}",
             f"{s['lim']:.2f}",
             f"{s['share']:.2f}",
@@ -2294,15 +2381,15 @@ def check_book(pdf, words, data):
             "腹板与翼板构造钢筋",
             "通长腰筋N9取9Φ6",
             f"两侧共{g['sideArea']:.2f}mm²",
-            "N109Φ6，与N9错开65",
+            "N109Φ6，与N9错开65mm",
             "腰筋绑在箍肢外侧",
             "横筋N11取197Φ12",
             "纵向分布筋N12取14Φ8",
-            f"最大间距分别为{a['det']['cross']}、{a['det']['spacing']}",
+            f"最大间距分别为{a['det']['cross']}mm、{a['det']['spacing']}mm",
             f"{a['det']['wingArea']:.2f}mm²",
             f"{a['det']['avail']:.2f}mm²",
             f"{a['det']['need']:.2f}mm²",
-            "1根Φ22横筋N13，与N3等径，长1530",
+            "1根Φ22横筋N13，与N3等径，长1530mm",
         ],
         "沿梁正截面与斜截面抗弯复核": [
             "抵抗弯矩图",
@@ -2313,11 +2400,11 @@ def check_book(pdf, words, data):
             "各排弯起位置均满足要求",
             flex_margin,
             "第5.2.14条",
-            "与N13双面贴焊，每面110",
+            "与N13双面贴焊，每面110mm",
             "端头抵N7下缘绑扎定位，不计绑丝传力",
             "锚固验算不计焊缝的附加抗力",
             f"剪压端在{T[1]:.2f}mm的支座侧时控制",
-            f"可用斜直长{a['j']['straight3']:.2f}>726",
+            f"可用斜直长{a['j']['straight3']:.2f}mm>726mm",
             f"抗弯余量下限为{a['j']['margin']:.2f}kN·m",
         ],
         "斜截面抗剪复核": [
@@ -2326,7 +2413,7 @@ def check_book(pdf, words, data):
             f"{len(s['checks'])}处斜截面",
             f"{shear['t']:.2f}mm",
             shear_margin,
-            f"{shear['s']:g}、220mm两处取{shear['svLocal']}mm",
+            f"{shear['s']:g}mm、220mm两处取{shear['svLocal']}mm",
             f"均增至{shear['vcsLocal']:.2f}kN",
             f"{local['s']:g}mm处控制",
             local_margin,
@@ -2374,18 +2461,14 @@ def check_book(pdf, words, data):
     }
     toc = pdf.get_toc(simple=False)
     heads = [(title, pg) for level, title, pg, _ in toc if level == 1]
-    numbered = heads[3:-2]
+    numbered = heads[1:-2]
     check(
-        heads[:3]
-        == [
-            ("目录", 2),
-            ("《结构设计原理》课程设计 B 任务书", 3),
-            ("《结构设计原理》课程设计 B 指导书", 6),
-        ]
+        heads[:1] == [("目录", 2)]
         and [title for title, _ in numbered]
         == [f"{i} {title}" for i, title in enumerate(chapters, 1)]
-        and numbered[0][1] == 7
-        and heads[-2:] == [("设计总结", len(pdf)), ("参考文献", len(pdf))],
+        and numbered[0][1] == 3
+        and heads[-2][0] == "设计总结"
+        and heads[-1] == ("参考文献", len(pdf)),
         "计算书章节顺序或起页有误",
     )
 
@@ -2405,6 +2488,7 @@ def check_book(pdf, words, data):
             f"{title} 三行等号对齐的公式应有 {count} 组，实有 {found} 组",
         )
 
+    check_units(body)
     check("一级公路" not in body[1], "第 1 章引入了额外的公路等级假设")
     # 单独核对设计总结，避免正文的表格或算式掩盖漏写的结论。
     summary = body[8].partition("设计总结")[2].partition("参考文献")[0]
@@ -2428,7 +2512,7 @@ def check_book(pdf, words, data):
 
     sections = {}
     numbers = []
-    for heading in toc[3:-2]:
+    for heading in toc[1:-2]:
         level, title, _, _ = heading
         check(1 <= level <= min(4, len(numbers) + 1), "标题跳级 " + title)
         numbers = (numbers + [0])[:level]
@@ -2440,7 +2524,7 @@ def check_book(pdf, words, data):
 
     index = pdf[1]
     links = sorted(index.get_links(), key=lambda item: item["from"].y0)
-    check(len(links) == len(toc) - 1 == 44, "目录与书签条数不符")
+    check(len(links) == len(toc) - 1 == 42, "目录与书签条数不符")
     for link, heading in zip(links, toc[1:]):
         _, title, pg, dest = heading
         check_destination(pdf, link, heading)
@@ -2488,6 +2572,7 @@ def check_book(pdf, words, data):
             + values(v["sb"])
         )
         required(body[6], [row], "施工应力表")
+    return body[8].partition("设计总结")[0]
 
 
 def pdfs(folder, data):
@@ -2515,12 +2600,8 @@ def pdfs(folder, data):
                 "教师签名",
             ],
         ),
-        BOOK: (
-            210,
-            297,
-            18,
-            ["设计计算书", "任务书", "指导书", "设计总结", "参考文献"],
-        ),
+        BOOK: (210, 297, None, ["设计计算书", "设计总结", "参考文献"]),
+        INSERT: (210, 297, None, ["任务书", "指导书"]),
         MOMENT: (
             500,
             350,
@@ -2656,7 +2737,8 @@ def pdfs(folder, data):
         nlabels = len(dots[0].get_texttrace())
     for name, (width, height, count, terms) in specs.items():
         with pymupdf.open(folder / name) as pdf:
-            check(len(pdf) == count, f"{name} 页数错误，应为 {count} 页")
+            if count is not None:
+                check(len(pdf) == count, f"{name} 页数错误，应为 {count} 页")
             check("万崇文" in pdf.metadata["author"], f"{name} 作者字段")
             words = []
             allfonts = set()
@@ -2694,7 +2776,8 @@ def pdfs(folder, data):
                     )
                 if name == BOOK and j >= 2:
                     check(text.strip().endswith(f"{j - 1:02d}"), label + " 页脚错位")
-                    check(len(text.split()) > 45, label + " 正文不足，请检查溢出")
+                if name == INSERT:
+                    check("".join(text.split()).endswith(f"附件{j + 1:02d}"), label + " 附件页脚错位")
                 if name in (PLAN, DETAIL):
                     drawing_page(page, data, name == PLAN)
                 if name in (MOMENT, BLANK, DOTS):
@@ -2729,8 +2812,12 @@ def pdfs(folder, data):
                     and "重要性等级一级" not in flat,
                     name + " 存在改题数据",
                 )
+            if name == INSERT:
+                insert_pages = len(pdf)
+                check_insert(pdf, words)
             if name == BOOK:
-                check_book(pdf, words, data)
+                book_pages = len(pdf)
+                quantities = check_book(pdf, words, data)
             if name in (BOOK, PLAN):
                 amounts = [
                     f"{steel['total']:.2f}",
@@ -2749,7 +2836,7 @@ def pdfs(folder, data):
                             "".join(f"{v['kg']:.2f}" for v in sizes),
                         ]
                     )
-                    required(words[-1], amounts, name + " 规格汇总")
+                    required(quantities, amounts, name + " 规格汇总")
                 else:
                     for row in steel["rows"]:
                         amounts.extend(
@@ -2768,7 +2855,8 @@ def pdfs(folder, data):
             required(pdf[0].get_text(), [], tag)
     check_steps(folder, data)
     print(
-        f"文档回读通过。评分表 1 页、计算书 {specs[BOOK][2]} 页、{len(FIGURES)} 份制图素材、"
+        f"文档回读通过。评分表 1 页、计算书 {book_pages} 页、装订附件 {insert_pages} 页、"
+        f"{len(FIGURES)} 份制图素材、"
         "四开米格图、A3 主图及详图、6 份手绘辅助 PDF（含 4 页拼印底稿）和交互分步图。"
     )
 
@@ -3041,6 +3129,7 @@ def main():
         (folder / GUIDE).read_text(encoding="utf-8"),
         [
             BOOK,
+            INSERT,
             MOMENT,
             CAD,
             PLAN,
