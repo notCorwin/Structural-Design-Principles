@@ -1,0 +1,8 @@
+# CPython 3.13.18，另需 Typst 0.15.1 和可嵌入的中文字体。仅验包无须安装。
+-r ../../课设成果/复算与制图/requirements.txt
+numpy==2.5.5
+scipy==1.18.1
+cvxopt==1.3.3
+ifcopenshell==0.9.0.post1
+# IfcOpenShell 的 EXPRESS 规则核验需 pytest
+pytest==9.2.0

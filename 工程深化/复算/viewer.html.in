@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>简支 T 梁 · 梁段与钢筋浏览器</title>
+<style>
+:root{color-scheme:light dark;--ink:var(--foreground,light-dark(#182c36,#e6edef));--weak:light-dark(#516b76,#a5bbc4);--paper:var(--card,light-dark(#f3f7f8,#1a252b));--line:var(--border,light-dark(#cfdbdd,#425157));--ocean:light-dark(#005e64,#6cdbca);--warm:light-dark(#af4326,#f39d79);--on:light-dark(#deefed,#233e40);--r:var(--radius,10px);--face:var(--font-sans,"PingFang SC","Noto Sans CJK SC",system-ui,sans-serif);--code:var(--font-mono,"SFMono-Regular",Consolas,monospace)}
+*{box-sizing:border-box}
+body{margin:0;font-family:var(--face);color:var(--ink);line-height:1.45;font-size:13px;font-variant-numeric:tabular-nums}
+main{width:100%;max-width:1120px;margin:auto;padding:0}
+button,input,select,output{font:inherit;color:inherit;min-width:0}
+button,select,input[type=number]{border:1px solid var(--line);border-radius:7px;background:transparent;min-height:32px;padding:5px 10px}
+button,select,input[type=range]{cursor:pointer}
+button:hover,select:hover{border-color:var(--ocean)}
+button[aria-pressed=true]{color:var(--ocean);border-color:var(--ocean);background:var(--on);font-weight:650}
+input:focus-visible,button:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid var(--ocean);outline-offset:2px}
+input[type=range]{accent-color:var(--ocean);min-width:70px;flex:1;margin:0}
+input[type=number]{width:85px;text-align:right;padding:3px}
+.top,.bar,.focus,.row,.labels,.pair{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.top{justify-content:space-between;gap:9px}
+.top button{font-size:14px;padding:7px 12px}
+.meta{font-size:12px;color:var(--weak)}
+.rail{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:10px;padding-block:13px}
+.rail span{color:var(--weak);display:block;font-size:12px}
+.rail strong{font:600 clamp(17px,3.4vw,23px)/1.32 var(--face);letter-spacing:-.035em}
+.rail small{color:var(--weak);font-size:11px;margin-left:3px}
+.scene{position:relative;overflow:hidden;border-radius:var(--r);background:var(--paper)}
+canvas{display:block;width:100%}
+#view{height:350px;touch-action:none;cursor:grab}
+#view:active{cursor:grabbing}
+#plot{height:125px;cursor:crosshair;touch-action:pan-y}
+#info{font:12px/1.5 var(--code);color:var(--weak);position:absolute;left:12px;top:10px;pointer-events:none;max-width:80%}
+.actions{position:absolute;right:10px;bottom:10px;display:flex;gap:4px}
+.actions button{font:17px/1 var(--face);background:var(--paper);padding:5px 9px;min-width:31px}
+.bar{padding-bottom:8px}.row{margin-top:10px}.spacer{flex:1}
+.focus{margin-block:10px;gap:7px}
+#mark{flex:1 1 150px;max-width:255px}#piece{flex:1 1 144px}
+option{color:var(--ink);background:var(--paper)}
+#pieceInfo{font-size:12px;color:var(--weak);min-height:20px}
+#pieceInfo b{color:var(--ocean);font-weight:600}
+.labels{justify-content:space-between;border-top:1px solid var(--line);margin-top:12px;padding-top:11px;gap:4px;font-size:12px}
+.key{font-weight:600}.key:before{content:"";display:inline-block;width:14px;height:3px;margin:0 5px 3px 0;background:currentColor;border-radius:2px}
+.need{color:var(--warm)}.cap{color:var(--ocean)}
+#dx{font-family:var(--code);font-size:12px;white-space:nowrap}
+#note{color:var(--weak);font-size:12px;margin:4px 0 0;line-height:1.6}
+input[type=checkbox]{vertical-align:middle;accent-color:var(--ocean)}
+label{user-select:none}
+#focusbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#zIcon{display:inline-block;min-width:9px;width:9px;height:9px;border-radius:50%;margin-right:4px}
+@media(min-width:900px){#view{height:440px}#plot{height:152px}}
+@media(max-width:540px){.top{gap:5px}.top button{font-size:13px;padding:6px 9px}.rail{gap:6px;padding-block:9px}.rail span{font-size:11px}.rail strong{font-size:16px}.rail small{font-size:10px;margin:0}.bar button,.focus button{font-size:12px;padding:4px 7px}.bar,.row,.focus{gap:4px}#view{height:310px}#plot{height:113px}#info{font-size:10px}.labels{font-size:11px}.meta{font-size:11px}#piece{flex-basis:135px}#mark{flex-basis:140px}#pos{width:70px}.hideTiny{display:none}}
+[hidden]{display:none!important}
+#ends .focus{margin-top:1px}
+#scenario{max-width:100%;flex:1 1 177px}
+#heat{height:224px;touch-action:none;cursor:crosshair}
+#ring{height:178px;cursor:crosshair;touch-action:pan-y}
+#endHint,#endNote{line-height:1.75;font-size:12px;color:var(--weak);margin-top:6px}
+#picker{font-size:12px;font-weight:600}
+#picker,#endKey{display:flex;align-items:center;gap:5px 14px;flex-wrap:wrap}
+#endKey{margin-top:10px;justify-content:space-between;font-size:12px}
+#endKey .curr{color:var(--ocean)}#endKey .ref{color:var(--weak)}
+#ends .meta strong{color:var(--ink);font-weight:600}
+#picker strong{color:var(--ocean);font-family:var(--code);font-size:13px}
+#ends .zone{color:var(--warm);font-weight:600}
+#ends .escale{flex:none;margin-left:auto}
+#ends .buttons{margin-top:9px;display:flex;gap:6px;flex-wrap:wrap}
+@media(max-width:560px){.top .pair button{font-size:12.3px;padding:5px 8px}#heat{height:202px}#ring{height:154px}#ends .row button{font-size:12px;padding:4px 6px}#picker{gap:4px 10px}#ends .rail{gap:4px}.rail small{display:block}}
+#wChart{height:326px;cursor:crosshair;touch-action:none}
+#through .sides{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:15px}
+.sides>div{padding:10px 9px;background:var(--paper);color:var(--weak);font-size:12px;border-radius:7px}
+.sides b{display:inline-block;font-size:16px;color:var(--ink);font-variant-numeric:tabular-nums}
+#wTake{border-left:3px solid var(--ocean);padding-left:10px;line-height:1.7}
+#wNote{line-height:1.68}#wControl b{color:var(--ocean);font-family:var(--code)}
+#wBase{color:var(--weak)}#positions>.meta{padding-right:6px}
+@media(max-width:560px){#wChart{height:275px}.sides b{display:block}.top>.pair{width:100%;display:grid;grid-template-columns:1fr 1fr}.top .pair button{font-size:13px}.top .meta{font-size:11px}#positions{gap:4px}#positions button{font-size:12px;padding:3px 7px}#positions>.meta{padding:0}.sides>div{font-size:11px}#through .pair button{font-size:12px;padding:4px 6px}#wControl{font-size:12px}#through .labels span:first-child{width:100%}}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+ <div class="pair" role="group" aria-label="方案">
+ <button id="C" aria-pressed="true">课程梁 · C35</button><button id="E" aria-pressed="false">工程梁 · C50</button><button id="P" aria-pressed="false">孔口应力</button><button id="W" aria-pressed="false">孔内缺浆</button>
+ </div>
+ <span class="meta" id="family"></span>
+</div>
+<div id="beam">
+<div class="rail">
+<div><span>计算跨径</span><strong id="span"></strong><small>m</small></div>
+<div><span>主梁钢筋</span><strong id="count"></strong><small> 根</small></div>
+<div><span>理论质量</span><strong id="mass"></strong><small>t</small></div>
+<div><span>主梁裂缝</span><strong id="crack"></strong><small>mm</small></div>
+</div>
+<div class="bar" role="group" aria-label="视图">
+<button data-mode="near">三维梁段</button><button data-mode="whole">全梁</button><button data-mode="cut">横断面</button><button data-mode="plan">俯视</button><span class="spacer"></span>
+<label id="crossLabel" hidden><input id="cross" type="checkbox">横隔梁</label><label><input id="skin" type="checkbox" checked>外形</label>
+<label><input id="extra" type="checkbox" checked><span id="special">焊位</span></label>
+</div>
+<div class="scene">
+<canvas id="view" aria-label="拖动旋转钢筋骨架，单击选中构件。方向键可旋转视角。" tabindex="0"></canvas>
+<div id="info"></div>
+<div class="actions"><button id="zoomIn" title="放大" aria-label="放大">＋</button><button id="zoomOut" title="缩小" aria-label="缩小">−</button><button id="reset" aria-label="重置视角" title="重置视角">↺</button></div>
+</div>
+<div class="row">
+ <label for="pos">u</label><input type="number" id="pos" step="1"><span>mm</span>
+ <input aria-label="沿梁移动" type="range" id="station" step="1">
+ <button data-at="0">支点</button><button data-at=".25">L/4</button><button data-at=".5">跨中</button>
+</div>
+<div class="focus">
+<select id="mark" aria-label="按用途选择钢筋"></select>
+<select id="piece" aria-label="单件编号"></select>
+<div id="focusbar"><button id="show" aria-pressed="false">单独显示</button><button id="find">定位</button></div>
+</div>
+<div id="pieceInfo" aria-live="polite"></div>
+<div class="labels">
+<div class="pair"><span class="key need" id="needed"></span><span class="key cap" id="capacity"></span></div><span class="meta">正弯矩 · kN·m</span>
+</div>
+<canvas id="plot" aria-label="正弯矩需求与抗力，点击切换截面" role="img"></canvas>
+<div id="note"></div>
+</div>
+<section id="ends" hidden>
+<div class="rail">
+<div><span>孔缘峰值</span><strong id="peak"></strong><small>MPa</small></div>
+<div><span>95% 分位</span><strong id="quantile"></strong><small>MPa</small></div>
+<div><span>峰值深度</span><strong id="pDepth"></strong><small>mm</small></div>
+<div><span>预警参照</span><strong id="compare"></strong><small>MPa</small></div>
+</div>
+<div class="focus">
+<select id="scenario" aria-label="孔口应力工况"></select>
+<button id="worst">峰值定位</button><button title="切换表层 60 mm 与全部半厚 210 mm" id="allDepth" aria-pressed="false">半厚 210 mm</button>
+</div>
+<div class="scene">
+<canvas id="heat" tabindex="0" aria-label="8 号孔周展开图。用左右方向键切换角度，上下键切换深度。"></canvas>
+</div>
+<div id="picker" class="row" aria-live="polite"><label for="layer">孔口向内 <strong id="depth"></strong> mm</label><input type="range" id="layer" min="0" step="1"><span>角度 <strong id="azi"></strong>°</span><span>拉应力 <strong id="atSigma"></strong> MPa</span></div>
+<div id="endKey"><span class="meta"><strong>同一深度的孔缘分布</strong> · MPa</span><div class="pair"><span class="key curr">所选</span><span class="key ref">填实 0.90</span><span class="key need">预警</span></div></div>
+<canvas id="ring" tabindex="0" aria-label="当前深度沿孔缘的应力与完整填孔对照"></canvas>
+<div id="endHint"></div>
+<div class="buttons"><button id="to8">定位 D-H-08</button><button id="to24">右端 D-H-24</button><button id="toBar">贯通弦筋</button></div>
+<div id="endNote">按孔缘 80 个扇区、半厚 17 层取邻孔混凝土单元形心值。孔底为 90°，向跨内为 0°。k 为填孔区与混凝土的等效弹模比。脱空工况指两侧孔口各空 30 mm。半宽对称模型用于试验设计和预警，无法代替实测与工程审查。</div>
+</section>
+<section id="through" hidden>
+ <div class="rail">
+  <div><span>区内峰值</span><strong id="wPeak"></strong><small>MPa</small></div>
+  <div><span>95% 分位</span><strong id="wQ"></strong><small>MPa</small></div>
+  <div><span>名义缺浆</span><strong id="wLoss"></strong><small>mL</small></div>
+  <div><span>预警参照</span><strong id="wRef"></strong><small>MPa</small></div>
+ </div>
+ <div id="positions" class="bar" role="group" aria-label="假想缺浆位置">
+  <span class="meta">空段位置</span>
+ </div>
+ <div class="scene"><canvas id="wChart" aria-label="八号孔沿全厚分层的主拉应力峰值。点击或用左右方向键选测深。" tabindex="0"></canvas></div>
+ <div id="wControl" class="row"><label for="wLayer">距入口 <b id="wDepth"></b> mm</label><input type="range" id="wLayer" min="0" step="1"><button id="wLocate">定位峰值</button></div>
+ <div class="labels" aria-live="polite"><span>所选层位　<b id="wSection"></b></span><span class="key cap" id="wStress"></span><span class="key" id="wBase"></span></div>
+ <div class="sides">
+ <div>入口标距变化 <b id="wLeft"></b> μm</div>
+ <div>出口标距变化 <b id="wRight"></b> μm</div>
+ </div>
+ <p id="wTake" aria-live="polite"></p>
+ <div class="pair"><button id="w8">定位 8 号孔</button><button id="wR">定位镜像孔</button><button id="wP">查看半宽孔口图</button></div>
+ <p class="meta" id="wNote"></p>
+</section>
+</main>
+<script type="application/json" id="models">%%DATA%%</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), models=JSON.parse($('models').textContent);
+const btn=(selector,fn)=>document.querySelectorAll(selector).forEach(el=>el.onclick=()=>fn(el));
+let m,state='C',mode='near',u=650,yaw=-.63,pitch=.37,scale=1,pan=[0,0],selected='',mark='',solo=false,viewEls=[],request=0,plotDim=[],drag=null;
+const view=$('view'),plot=$('plot'),special=()=>state==='C'?'W':'H';
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const dark=()=>{let c=getComputedStyle(document.body).color.match(/[\d.]+/g);return c?+c[0]>140:false};
+function prep(canvas){
+ let w=canvas.clientWidth,h=canvas.clientHeight,ratio=Math.min(window.devicePixelRatio||1,2);
+ if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio)}
+ let c=canvas.getContext('2d');c.setTransform(ratio,0,0,ratio,0,0);c.clearRect(0,0,w,h);
+ return [c,w,h];
+}
+function queue(){if(request)return;request=requestAnimationFrame(()=>{request=0;if(state==="P")endPlot();else if(state==="W")axialPlot();else{draw();chart()}})}
+function addOption(sel,value,name){const o=document.createElement('option');o.value=value;o.textContent=name;sel.appendChild(o)}
+function reset(){scale=1;pan=[0,0];yaw=-.63;pitch=.37;queue()}
+function changeMode(v,noReset){mode=v;document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===v)));if(!noReset)reset();queue()}
+function go(x){u=Math.round(clamp(Number(x)||0,-m.a,m.span+m.a));$('station').value=u;$('pos').value=u;queue()}
+function use(k){
+ state=k;
+ $('beam').hidden=k==='P'||k==='W';$('ends').hidden=k!=='P';$('through').hidden=k!=='W';
+ for(let name of ['C','E','P','W'])$(name).setAttribute('aria-pressed',String(name===k));
+ if(k==='P'){$('family').textContent='D-H-08 · 左支点下孔 / 三维弹性试算';focusPeak();return}
+ if(k==='W'){$('family').textContent='D-H-08 · 全宽试算 / 三种缺浆位置';wFocus();return}
+ m=models[k];mark='';selected='';solo=false;
+
+ $('family').textContent=(k==='C'?'第 2 组 · 焊接骨架':'独立工况 · 绑扎骨架')+'  /  '+m.b+' × '+m.h+' mm';
+ $('crossLabel').hidden=k==='C';$('cross').checked=false;
+ $('special').textContent=k==='C'?'焊位':'孔模';$('extra').checked=k==='E';
+ $('span').textContent=(m.span/1000).toFixed(2);$('mass').textContent=(m.steel/1000).toFixed(3);$('count').textContent=m.n;$('crack').textContent=m.crack.toFixed(4);
+ $('note').textContent=k==='C'?'横断面显示切面前后各 8 mm 内的轴线投影。抗力在弯起筋下切点按不利侧取值。焊位为双面施焊的接触线。尺寸与工艺详见 S-01、S-02。':'正弯矩取 '+m.cases+' 个计算工况的上包络并放大 3%。主梁数量含右侧整道接缝芯筋。勾选横隔梁叠加 '+m.dcnt+' 根贯通筋及箍筋，另计 '+(m.dmass/1000).toFixed(3)+' t。端板详见 E-04。试算供协调，须另做试验与审查。';
+ m.bars.forEach(r=>{if(!r.points){r.points=m.shapes[r[2]].map(p=>[p[0]+r[3],p[1]+r[4],p[2]+r[5]]);r.lo=Math.min(...r.points.map(p=>p[0]));r.hi=Math.max(...r.points.map(p=>p[0]))}});
+ for(let id of ['station','pos']){$(id).min=-m.a;$(id).max=m.span+m.a}
+ $('mark').replaceChildren();addOption($('mark'),'','全部钢筋与构造');
+ for(const [key,t] of Object.entries(m.marks))addOption($('mark'),key,key+' · '+t[0]+' ('+t[2]+')');
+ choose('','');go(k==='C'?900:360);changeMode('near');
+}
+function choose(name,id){
+ mark=name;selected=id;
+ if(!mark)solo=false;
+ $('mark').value=name;
+ $('piece').replaceChildren();
+ addOption($('piece'),'',mark?'整组高亮':'指定单根或构造');
+ const options=m.bars.filter(b=>!mark||b[1]===mark);
+ for(const b of options)addOption($('piece'),b[0],b[0]);
+ $('piece').value=id;
+ if(mark===special())$('extra').checked=true;
+ if(mark.startsWith('D')){$('cross').checked=true;$('extra').checked=false}
+ $('show').setAttribute('aria-pressed',String(solo));$('show').disabled=!mark;$('find').disabled=!mark;
+ const t=m.marks[mark],r=m.bars.find(x=>x[0]===id);
+ const hint=$('pieceInfo');hint.replaceChildren();
+ if(!mark){hint.textContent='拖动旋转，按住 Shift 拖动平移。点选钢筋可查编号与长度，点击下图切换梁段。';}
+ else{
+ const dot=document.createElement('span');dot.id='zIcon';dot.style.background=t[3];hint.append(dot);
+ const label=document.createElement('b');label.textContent=(r?r[0]:mark)+' · '+t[0]+'　';hint.append(label);
+ const info=(t[1]?'Φ'+t[1]+'　':'')+(r?(r[10]||'')+'　'+r[7]+'　'+r[8].toFixed(1)+' mm'+(r[9]===null?'':'　'+r[9].toFixed(3)+' kg'):t[2]+(mark===special()?' 处':' 根')+(mark===special()?'':'　合计 '+options.reduce((a,b)=>a+b[9],0).toFixed(2)+' kg'));
+ hint.append(document.createTextNode(info));
+ }
+ queue()
+}
+function locate(){
+ const r=m.bars.find(x=>x[0]===selected)||m.bars.find(x=>x[1]===mark);
+ if(!r)return;
+ if(r.hi-r.lo<2200)go((r.hi+r.lo)/2);
+ else if(r.points.length>2)go(Math.min(r.lo+900,r.hi));
+ else go(clamp(u,r.lo+160,r.hi-160));
+ changeMode('near')
+}
+function clip(a,b,x0,x1){
+ if(a[0]<x0&&b[0]<x0||a[0]>x1&&b[0]>x1)return null;
+ const adjust=(v,w)=>{if(v[0]>=x0&&v[0]<=x1)return v;
+ const edge=clamp(v[0],x0,x1),frac=(edge-v[0])/(w[0]-v[0]);
+ return [edge,v[1]+frac*(w[1]-v[1]),v[2]+frac*(w[2]-v[2])]};
+ return [adjust(a,b),adjust(b,a)]
+}
+function draw(){
+ const [c,w,h]=prep(view),isCut=mode==='cut',isTop=mode==='plan',isAll=mode==='whole',darkMode=dark();
+ const half=isCut?8:isTop?1950:1850;
+ const lo=isAll?-m.a:Math.max(-m.a,u-half),hi=isAll?m.span+m.a:Math.min(m.span+m.a,u+half);
+ const mid=(lo+hi)/2,az=isCut?Math.PI/2:isTop?0:isAll?-.14:yaw,el=isCut?0:isTop?Math.PI/2:isAll?.21:pitch;
+ const cs=Math.cos(az),sn=Math.sin(az),ce=Math.cos(el),se=Math.sin(el);
+ const transversal=state==='E'&&$('cross').checked;
+ const size=transversal?5670:Math.max(m.w/2,state==='E'?1330:1050);
+ const X=(hi-lo)*Math.abs(cs)+2*size*Math.abs(sn);
+ const Y=m.h*Math.abs(ce)+Math.abs(se)*((hi-lo)*Math.abs(sn)+2*size*Math.abs(cs));
+ const f=Math.min((w-40)/Math.max(X,1),(h-55)/Math.max(Y,1))*scale;
+ function project(p){
+  const x=p[0]-mid,y=p[1]-m.h/2,z=p[2]-(transversal?1050:0),t=z*cs-x*sn;
+  return [w*.5+pan[0]+(x*cs+z*sn)*f,h*.53+pan[1]+(y*ce+t*se)*f,t*ce-y*se]
+ }
+ const pt=(x,y,z)=>project([x,y,z]);
+ function poly(points,color,fill,width=1){
+  c.beginPath();points.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));
+  c.closePath();if(fill){c.fillStyle=fill;c.fill()}if(color){c.lineWidth=width;c.strokeStyle=color;c.stroke()}
+ }
+ function section(x){return m.profile.map(p=>pt(x,p[0],p[1]))}
+ c.save();c.strokeStyle=darkMode?'#bedbe512':'#587c8112';c.lineWidth=.75;
+ for(let x=0;x<w;x+=24){c.beginPath();c.moveTo(x,0);c.lineTo(x,h);c.stroke()}
+ for(let y=0;y<h;y+=24){c.beginPath();c.moveTo(0,y);c.lineTo(w,y);c.stroke()}
+ c.restore();
+ if($('skin').checked){
+  const a=section(lo),b=section(hi),stroke=darkMode?'#99bcce88':'#526d795e',fill=darkMode?'#90b6c01a':'#9eb4c424';
+  if(!isCut){
+    for(let i=0;i<a.length;i++){let j=(i+1)%a.length;poly([a[i],a[j],b[j],b[i]],stroke,i===a.length-1?fill:null,.7)}
+    if(!isAll)poly(section(u),darkMode?'#63dbc681':'#13817977',darkMode?'#36b6a813':'#29b0a114',1)
+  }
+  poly(a,stroke,fill);if(!isCut)poly(b,stroke,fill);
+  if(state==='E'){
+    if(transversal)for(const x of m.cross){
+      if(x+m.halfRib<lo||x-m.halfRib>hi)continue;
+      const l=Math.max(lo,x-m.halfRib),r=Math.min(hi,x+m.halfRib);
+      for(let j=-2;j<=2;j++){
+        const a=j*2100+210,b=j*2100+1890;
+        poly([pt(l,280,a),pt(l,280,b),pt(l,1530,b),pt(l,1530,a)],stroke,fill,.62);
+        poly([pt(l,280,a),pt(l,280,b),pt(r,280,b),pt(r,280,a)],stroke,fill,.62)
+      }
+    }
+    for(const z of [-1,1]) {
+      const edge=z*(m.w/2+m.wet);
+      poly([pt(lo,0,z*m.w/2),pt(hi,0,z*m.w/2),pt(hi,0,edge),pt(lo,0,edge)],null,'#62867914');
+      poly([pt(lo,0,z*m.w/2),pt(lo,m.root,z*m.w/2),pt(lo,m.root,edge),pt(lo,0,edge)],stroke,'#9cb65e18',.65)
+    }
+  }
+ }
+ viewEls=[];
+ const pending=[];
+ for(const b of m.bars){
+  if(b[1].startsWith('D')&&!transversal)continue;
+  const tag=b[1],chosen=selected?b[0]===selected:tag===mark,aux=tag===special();
+  if((aux&&!$('extra').checked)||(!chosen&&solo)||b.hi<lo||b.lo>hi)continue;
+  let run=[],depth=0,n=0;
+  const flush=()=>{if(run.length){pending.push({line:run,z:depth/n,b,chosen,aux});run=[];depth=0;n=0}};
+  for(let i=1;i<b.points.length;i++){
+   const seg=clip(b.points[i-1],b.points[i],lo,hi);
+   if(!seg){flush();continue}
+   const p=project(seg[0]),q=project(seg[1]);
+   if(!run.length){run.push(p);depth+=p[2];n++}
+   run.push(q);depth+=q[2];n++;
+  }flush();
+ }
+ pending.sort((a,b)=>Number(a.chosen)-Number(b.chosen)||Number(a.aux)-Number(b.aux)||a.z-b.z);
+ c.lineCap='round';c.lineJoin='round';
+ for(const r of pending){
+  const b=r.b,pts=r.line,active=r.chosen;
+  c.globalAlpha=mark&&!active?(darkMode?.17:.13):(active||r.aux?1:isAll?.75:.91);
+  let color=m.marks[b[1]][3],sw=Math.max(isAll?.85:1,b[6]*f);
+  if(darkMode){let v=parseInt(color.slice(1),16);color='rgb('+[v>>16,(v>>8)&255,v&255].map(k=>Math.round(k*.76+58)).join(',')+')'}
+  if(r.aux)sw=state==='C'?2:Math.max(2.6,sw*.62);
+  if(active)sw=Math.max(sw+1,2.8);
+  const stroke=(width,ink)=>{
+    c.beginPath();c.lineWidth=width;c.strokeStyle=ink;
+    pts.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.stroke();
+    if(pts.length===2&&Math.hypot(pts[0][0]-pts[1][0],pts[0][1]-pts[1][1])<.2){c.beginPath();c.arc(pts[0][0],pts[0][1],width/2,0,2*Math.PI);c.fillStyle=ink;c.fill()}
+  };
+  if(active)stroke(sw+2.8,darkMode?'#d8ffee':'#fff');
+  if(r.aux&&state==='E')c.setLineDash([5,3]);
+  stroke(sw,color);
+  if(sw>3&&!r.aux&&!isCut){c.globalAlpha*=.3;stroke(sw*.38,'white')}
+  c.setLineDash([]);viewEls.push({pts,b,sw});
+ }
+ c.globalAlpha=1;
+ if(isAll){let p=pt(u,0,0),q=pt(u,m.h,0);c.strokeStyle=darkMode?'#ffffff':'#13191d';c.lineWidth=1.5;c.beginPath();c.moveTo(p[0],p[1]-12);c.lineTo(q[0],q[1]+12);c.stroke()}
+ const unit=[10,20,50,100,200,500,1000,2000,5000].find(v=>v*f>=44)||5000;
+ c.strokeStyle=c.fillStyle=darkMode?'#bbd0dc':'#486477';c.lineWidth=1.2;c.beginPath();c.moveTo(14,h-19);c.lineTo(14,h-14);c.lineTo(14+unit*f,h-14);c.lineTo(14+unit*f,h-19);c.stroke();c.font='10px monospace';c.fillText(unit+' mm',14,h-23);
+ $('info').textContent=(isCut?'u = '+u:Math.round(lo)+' … '+Math.round(hi))+' mm  /  '+new Set(viewEls.map(i=>i.b[0])).size+' 件';
+}
+function chart(){
+ const [c,w,h]=prep(plot),night=dark();
+ const x0=41,x1=w-10,bot=h-22,top=12,ymax=Math.ceil(m.res.at(-1)[1]/1000)*1000;
+ const xx=x=>x0+(x1-x0)*x/m.span,yy=v=>bot-(bot-top)*v/ymax;
+ plotDim=[x0,x1];
+ const ux=clamp(u,0,m.span),s=Math.min(ux,m.span-ux);
+ const design=state==='C'?4*m.moment[80]*s*(m.span-s)/(m.span*m.span):null;
+ const at=ux/m.span*160,idx=Math.floor(at);
+ const md=design??(m.moment[idx]+(m.moment[Math.min(idx+1,160)]-m.moment[idx])*(at-idx));
+ const mu=m.res.find(e=>s<=e[0]+1e-7)?.[1]??m.res.at(-1)[1];
+ const inside=u>=0&&u<=m.span;
+ $('needed').textContent=inside?'需求 '+md.toFixed(1):'跨外悬段';
+ $('capacity').textContent=inside?'抗力 '+mu.toFixed(1):'查梁端验算';
+ function line(points,ink,width=1,dash=[]){
+   c.beginPath();points.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.strokeStyle=ink;c.lineWidth=width;c.setLineDash(dash);c.stroke();c.setLineDash([])
+ }
+ const mute=night?'#a7bcc4':'#536d78',grid=night?'#425158':'#d3dfe3',teal=night?'#66d2c1':'#006566',orange=night?'#fbab87':'#bc482c';
+ c.font='11px system-ui';c.fillStyle=mute;c.textAlign='right';
+ for(let i=0;i<=4;i++){const v=i*ymax/4;line([[x0,yy(v)],[x1,yy(v)]],grid,.8,[3,3]);c.fillText(v.toFixed(0),x0-6,yy(v)+4)}
+ c.textAlign='center';['0','L/4','L/2','3L/4','L'].forEach((t,i)=>c.fillText(t,xx(m.span*i/4),h-5));
+ const stairs=[];let prev=0;
+ for(let [x,y] of m.res){stairs.push([xx(prev),yy(y)],[xx(x),yy(y)]);prev=x}
+ const rev=[...stairs].reverse().map(p=>[x0+x1-p[0],p[1]]);
+ const d=m.moment.map((v,i)=>[xx(i*m.span/160),yy(v)]);
+ const shape=[...stairs,...rev];
+ c.beginPath();[...shape,...[...d].reverse()].forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fillStyle=night?'#419e941a':'#6bada718';c.fill();
+ line(shape,teal,2);line(d,orange,2);
+ if(inside){
+   line([[xx(u),top-4],[xx(u),bot]],mute,1,[3,3]);
+   for(const [v,col] of [[md,orange],[mu,teal]]){
+     c.beginPath();c.arc(xx(u),yy(v),3.5,0,Math.PI*2);c.fillStyle=col;c.fill();
+   }
+ }
+}
+function press(x,y){
+ let best=8,active=null;
+ for(const el of viewEls){
+  for(let j=1;j<el.pts.length;j++){
+   const p=el.pts[j-1],q=el.pts[j],vx=q[0]-p[0],vy=q[1]-p[1];
+   const t=clamp(((x-p[0])*vx+(y-p[1])*vy)/(vx*vx+vy*vy||1),0,1);
+   const gap=Math.hypot(x-p[0]-t*vx,y-p[1]-t*vy)-el.sw/2;
+   if(gap<=best){best=gap;active=el.b}
+  }
+ }
+ if(!active)choose('','');else choose(active[1],active[0]);
+}
+view.onpointerdown=e=>{drag={x:e.clientX,y:e.clientY,az:yaw,el:pitch,pan:[...pan],moved:false,move:e.shiftKey||mode!=='near'};view.setPointerCapture(e.pointerId)};
+view.onpointermove=e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+ if(Math.abs(dx)+Math.abs(dy)>3)drag.moved=true;
+ if(drag.move)pan=[drag.pan[0]+dx,drag.pan[1]+dy];else{yaw=drag.az+dx*.008;pitch=clamp(drag.el+dy*.008,-1.5,1.5)}queue()
+};
+view.onpointerup=e=>{if(!drag)return;if(!drag.moved){const rect=view.getBoundingClientRect();press(e.clientX-rect.left,e.clientY-rect.top)}drag=null};
+view.onpointercancel=()=>{drag=null};
+view.onkeydown=e=>{
+ if(e.key==='Escape'){choose('','');return}
+ if(!['ArrowRight','ArrowLeft','ArrowUp','ArrowDown'].includes(e.key))return;
+ e.preventDefault();changeMode('near',true);
+ yaw+=e.key==='ArrowLeft'?-.12:e.key==='ArrowRight'?.12:0;
+ pitch=clamp(pitch+(e.key==='ArrowUp'?-.12:e.key==='ArrowDown'?.12:0),-1.5,1.5);queue()
+};
+function zoom(v){scale=clamp(scale*v,.42,8);queue()}
+$('zoomIn').onclick=()=>zoom(1.25);$('zoomOut').onclick=()=>zoom(.8);$('reset').onclick=reset;
+$('cross').onchange=()=>{if(!$('cross').checked&&mark.startsWith('D'))choose('','');if($('cross').checked)$('extra').checked=false;reset()};
+$('skin').onchange=queue;$('extra').onchange=()=>{if(!$('extra').checked&&mark===special())choose('','');queue()};
+$('mark').onchange=e=>choose(e.target.value,'');
+$('piece').onchange=e=>{const id=e.target.value;choose(id?m.bars.find(x=>x[0]===id)[1]:mark,id);if(id)locate()};
+$('find').onclick=locate;$('show').onclick=()=>{solo=!solo;$('show').setAttribute('aria-pressed',String(solo));if(solo)locate();queue()};
+$('C').onclick=()=>use('C');$('E').onclick=()=>use('E');
+$('pos').onchange=e=>go(e.target.value);$('station').oninput=e=>go(e.target.value);
+btn('[data-mode]',b=>changeMode(b.dataset.mode));btn('[data-at]',b=>go(m.span*Number(b.dataset.at)));
+function plotClick(e){const [a,b]=plotDim;go(clamp((e.clientX-plot.getBoundingClientRect().left-a)/(b-a),0,1)*m.span)}
+plot.onpointerdown=e=>{plot.setPointerCapture(e.pointerId);plotClick(e)};
+plot.onpointermove=e=>{if(plot.hasPointerCapture(e.pointerId))plotClick(e)};
+new ResizeObserver(queue).observe(view);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',queue);
+const bore=models.local,heat=$('heat'),ring=$('ring'),bands=bore.bounds;
+let scenario=1,atDepth=3,atColumn=20,fullDepth=false,positions={};
+const midDepth=i=>(bands[i]+bands[i+1])/2;
+const clipping=()=>fullDepth?210:60;
+const labels=[[-1,[49,77,112]],[0,[237,242,242]],[.7,[177,221,214]],[1.65,[19,127,121]],[2.65,[255,207,107]],[3.3,[208,104,54]],[4.6,[135,49,43]]];
+function color(v){
+ let n=1;
+ while(n<labels.length-1 && labels[n][0]<v)n++;
+ let [a,x]=labels[n-1],[b,y]=labels[n];
+ return 'rgb('+x.map((q,j)=>Math.round(q+clamp((v-a)/(b-a),0,1)*(y[j]-q))).join(',')+')'
+}
+function focusPeak(){
+ const data=bore.fields[scenario];
+ let best=-Infinity;
+ data.values.forEach((row,i)=>row.forEach((v,j)=>{if(v>best){best=v;atDepth=i;atColumn=j}}));
+ if(midDepth(atDepth)>clipping())fullDepth=true;queue();
+}
+function endPlot(){
+ const r=bore.fields[scenario],ref=bore.fields[0],cDark=dark(),dMax=clipping();
+ const line=cDark?'#577181':'#c4d2d9',ink=cDark?'#c1d4d8':'#395462',ocean=cDark?'#72ddc7':'#006766',warn=cDark?'#f5a47c':'#ad4427';
+ $('allDepth').setAttribute('aria-pressed',String(fullDepth));
+ $('layer').max=bands.indexOf(dMax)-1;
+ $('layer').value=atDepth;
+ $('depth').textContent=midDepth(atDepth).toFixed(1);
+ $('azi').textContent=bore.angles[atColumn].toFixed(1);
+ $('atSigma').textContent=r.values[atDepth][atColumn].toFixed(3);
+ $('peak').textContent=r.peak.toFixed(3);$('peak').classList.toggle('zone',r.peak>bore.ref);
+ $('quantile').textContent=r.q95.toFixed(3);$('compare').textContent=bore.ref.toFixed(2);
+ $('pDepth').textContent=(210-r.z).toFixed(1);
+ $('endHint').textContent=(r.peak>bore.ref?'峰值超过预警参照，须专项复核。':'峰值低于预警参照，仍需验证界面和密实度。')+'95% 分位按各孔周围 90 mm 范围内的混凝土体积加权，取八孔最大值。';
+ for(const panel of [heat,ring]){
+  const [g,W,H]=prep(panel);
+  const is=panel===heat,l=is?38:27,wide=W-l-16,t=is?32:12,h=H-t-(is?50:24);
+  if(wide<=0||h<=0)continue;
+  const X=v=>l+v/360*wide,Y=v=>is?t+h*v/dMax:t+h*(4.8-v)/5.8;
+  positions[panel.id]={l,wide,t,h};
+  function txt(v,x,y,col=ink,align='center',bold=0){
+   g.font=(bold?'600 ':'')+(W<450?10.5:11.5)+'px system-ui,sans-serif';g.fillStyle=col;g.textAlign=align;g.textBaseline='middle';g.fillText(v,x,y)
+  }
+  function seg(a,b,c,d,col=line,sw=1,dash=[]){
+    g.strokeStyle=col;g.lineWidth=sw;g.setLineDash(dash);g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()
+  }
+  if(is){
+   txt('主拉应力 · MPa',l-23,15,ink,'left',1);
+   txt('孔口向内 / mm',l+wide,15,ink,'right');
+   r.values.forEach((row,i)=>{if(bands[i]>=dMax)return;row.forEach((v,j)=>{
+     const x=X(j*4.5),x1=X((j+1)*4.5);
+     g.fillStyle=color(v);g.fillRect(x,Y(bands[i]),x1-x+.45,Y(bands[i+1])-Y(bands[i])+.45)
+   })});
+   for(let v of (fullDepth?[0,50,100,150,210]:[0,15,30,45,60])){
+     txt(v,l-7,Y(v),ink,'right');if(v>0&&v<dMax)seg(l,Y(v),X(360),Y(v),'#ffffffb0',.75,[3,3])
+   }
+   const x=X(bore.angles[atColumn]),y=Y(midDepth(atDepth));
+   for(const [c,s] of [['#f8fafba6',2.2],['#203b48',1]]){
+    seg(x,t,x,t+h,c,s);seg(l,y,l+wide,y,c,s)
+   }
+   g.beginPath();g.arc(x,y,4.6,0,2*Math.PI);g.fillStyle='#213d47';g.fill();g.strokeStyle='#fff';g.lineWidth=1.8;g.stroke()
+   for(let j=0;j<180;j++){
+    g.fillStyle=color(-1+5.6*j/180);g.fillRect(l+wide*j/180,H-25,wide/180+.5,7);
+   }
+   for(let v of [-1,0,1,2,2.65,3.5,4.6]){
+    const x=l+(v+1)/5.6*wide;
+    txt(v,x,H-9,ink,'center',v===2.65)
+   }
+  }else{
+   for(let v of [-1,0,1,2,3,4]){txt(v,l-8,Y(v),ink,'right');seg(l,Y(v),l+wide,Y(v),line,.65)}
+   seg(l,Y(bore.ref),l+wide,Y(bore.ref),warn,1.2,[4,3]);
+   const trace=(row,col,sw,dash=[])=>{
+    g.strokeStyle=col;g.lineWidth=sw;g.lineJoin='round';g.setLineDash(dash);g.beginPath();
+    row.forEach((v,j)=>j?g.lineTo(X(bore.angles[j]),Y(v)):g.moveTo(X(bore.angles[j]),Y(v)));
+    g.stroke();g.setLineDash([])
+   };
+   trace(ref.values[atDepth],ink,1.35,[4,3]);trace(r.values[atDepth],ocean,2.4);
+   const x=X(bore.angles[atColumn]),y=Y(r.values[atDepth][atColumn]);
+   seg(x,t,x,t+h,ink,.8,[2,3]);g.fillStyle=ocean;g.beginPath();g.arc(x,y,4,0,Math.PI*2);g.fill();
+   txt(r.values[atDepth][atColumn].toFixed(3),clamp(x+21,l+20,l+wide-20),clamp(y-12,7,t+h-8),ocean,'center',1)
+  }
+  for(let a of [0,90,180,270,360])txt((a===90?'孔底 ':'')+a+'°',X(a),t+h+11,ink,'center',a===90);
+ }
+}
+function sectionPointer(e){
+ let p=e.currentTarget,{l,wide,t,h}=positions[p.id];
+ let b=p.getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;
+ if(p===heat && y>t+h+6)return;
+ atColumn=clamp(Math.floor((x-l)/wide*80),0,79);
+ if(p===heat){
+   let d=clamp((y-t)/h*clipping(),0,clipping()-1e-6);
+   atDepth=bands.findIndex(v=>v>d)-1;
+ }
+ queue()
+}
+for(let target of [heat,ring]){
+ target.onpointerdown=e=>{target.setPointerCapture(e.pointerId);sectionPointer(e)};
+ target.onpointermove=e=>{if(target.hasPointerCapture(e.pointerId))sectionPointer(e)};
+ target.onkeydown=e=>{
+  if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home'].includes(e.key))return;
+  e.preventDefault();
+  if(e.key==='Home')return focusPeak();
+  atDepth=clamp(atDepth+(e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0),0,bands.indexOf(clipping())-1);
+  atColumn=(atColumn+(e.key==='ArrowLeft'?-1:e.key==='ArrowRight'?1:0)+80)%80;queue()
+ };
+}
+bore.fields.forEach((v,i)=>addOption($('scenario'),i,v.label));
+$('scenario').value=scenario;
+$('scenario').onchange=e=>{scenario=Number(e.target.value);focusPeak()};
+$('layer').oninput=e=>{atDepth=Number(e.target.value);queue()};
+$('worst').onclick=focusPeak;
+$('allDepth').onclick=()=>{fullDepth=!fullDepth;atDepth=Math.min(atDepth,bands.indexOf(clipping())-1);queue()};
+$('P').onclick=()=>use('P');
+for(let [el,key,id] of [['to8','H','D-H-08'],['to24','H','D-H-24'],['toBar','D1','D-D01-008']]){
+ $(el).onclick=()=>{use('E');choose(key,id);locate();if(key==='D1'){yaw=-.91;pitch=.1}queue()}
+}
+new ResizeObserver(queue).observe(heat);
+const wholeBore=models.axial,axChart=$('wChart'),layers=wholeBore.z;
+let chosenVoid=2,atSection=0,axCoord=[];
+function wFocus(){
+ const v=wholeBore.groups[chosenVoid].peak;
+ atSection=v.indexOf(Math.max(...v));queue()
+}
+function axialPlot(){
+ const s=wholeBore.groups[chosenVoid],base=wholeBore.groups[0];
+ const z=layers[atSection],peak=Math.max(...s.peak);
+ const pale=dark(),ink=pale?'#cee1e5':'#2d4754',ref=pale?'#a1b4bb':'#697982',grid=pale?'#456675':'#cad7db',grout=pale?'#4d7e81':'#aed6d6';
+ const ocean=pale?'#75e3ca':'#006b6a',red=pale?'#ffa785':'#ae4023',bg=pale?'#1a252b':'#f3f7f8';
+ $('wPeak').textContent=peak.toFixed(3);$('wPeak').style.color=peak>models.local.ref?red:ocean;
+ $('wLoss').textContent=s.loss.toFixed(2);$('wRef').textContent=models.local.ref.toFixed(2);$('wQ').textContent=s.q.toFixed(3);
+ $('wLeft').textContent=s.left.toFixed(5);$('wRight').textContent=s.right.toFixed(5);
+ $('wDepth').textContent=(210+z).toFixed(1);$('wLayer').value=atSection;
+ $('wSection').textContent='z = '+z.toFixed(1)+' mm';$('wStress').textContent='所选 '+s.peak[atSection].toFixed(3)+' MPa';$('wBase').textContent='填实 '+base.peak[atSection].toFixed(3)+' MPa';
+ $('wTake').textContent=[
+  '此组作为完整填实参照。整体假定共同工作，仍须用试件核实钢筋与浆体、孔壁与浆体的粘结。',
+  '空段靠近入口，入口侧反应显著，出口侧变化很小。只检查出浆端容易漏掉入口缺陷。',
+  '中段空缺时，孔内峰值超过预警参照，两面标距变化均小于 0.001 μm。不能靠孔口读数排除中段空隙。',
+  '空段靠近出口，与入口缺浆的应力和标距反应互为镜像。检测须覆盖两侧。',
+  '两口各留 30 mm 空段。总缺浆量是单侧的两倍，孔缘峰值并没有随缺浆量成比例增加。'
+ ][chosenVoid];
+ $('wNote').textContent='全宽模型将直径 32 mm 的钢芯与浆环分开，浆环弹模取混凝土的 0.90 倍。曲线取各层孔外 37 mm 半径内的单元形心峰值。95% 分位按各孔周围 90 mm 范围体积加权，取八孔最大值。两面标距变化为反力增量 '+wholeBore.force.toFixed(1)+' kN 下，70 mm 竖向标距与填实组之差的绝对值。试算仅供布点，非实测结果。';
+ document.querySelectorAll('[data-void]').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.void===chosenVoid)));
+ const [c,w,h]=prep(axChart),small=w<485,l=35,r=w-(small?18:26),t=small?101:109,end=h-32;
+ if(r<=l||end<=t)return;
+ const X=z=>l+(z+210)/420*(r-l),Y=v=>end-(v-1.7)/2.18*(end-t);
+ axCoord=layers.map(X);
+ function line(x,y,a,b,col,width=1,dash=[]){
+  c.strokeStyle=col;c.lineWidth=width;c.setLineDash(dash);c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke()
+ }
+ function label(v,x,y,col=ink,align='center',bold=false){
+  c.font=(bold?'600 ':'')+(small?'10.5px':'12px')+' system-ui,sans-serif';c.fillStyle=col;c.textAlign=align;c.textBaseline='middle';c.fillText(v,x,y)
+ }
+ label('D-H-08   /   420 mm',l,15,ink,'left',true);
+ label(chosenVoid?(chosenVoid===4?'两口各空 30 mm':s.title+'空 30 mm'):'完整填实',r,15,chosenVoid?red:ocean,'right',true);
+ c.fillStyle=grout;c.fillRect(l,30,r-l,34);
+ for(const a of [[],[-210],[-15],[180],[-210,180]][chosenVoid]){
+   c.fillStyle=pale?'#643624':'#ffe0c6';c.fillRect(X(a),30,X(a+30)-X(a),34);
+   c.fillStyle=pale?'#fff2':'#df784c1a';c.fillRect(X(a),t,X(a+30)-X(a),end-t);
+   line(X(a),30,X(a+30),30,red,1.6);line(X(a),64,X(a+30),64,red,1.6)
+ }
+ c.fillStyle=pale?'#253f4d':'#355468';c.fillRect(l,37,r-l,20);
+ label('D1    Φ32',X(0),47,'#ffffff','center',true);
+ label('入口',l,77,ink,'left');label('中面',X(0),77,ink);label('出口',r,77,ink,'right');
+ label('MPa',l-5,t-10,ref,'right');
+ for(const v of [1.8,2.2,models.local.ref,3,3.4,3.8]){
+   const alert=v===models.local.ref;
+   label(v,l-6,Y(v),alert?red:ref,'right',alert);
+   line(l,Y(v),r,Y(v),alert?red:grid,alert?1.2:.75,alert?[4,3]:[])
+ }
+ for(const d of (small?[0,105,210,315,420]:[0,70,140,210,280,350,420])){
+   label(d,X(d-210),end+12,ref);line(X(d-210),end,X(d-210),end+3,ref)
+ }
+ label('距入口 / mm',(l+r)/2,h-6,ref);
+ for(const [row,col,wd,dash] of [[base.peak,ref,1.8,[4,4]],[s.peak,ocean,2.3,[]]]){
+   c.beginPath();c.strokeStyle=col;c.lineWidth=wd;c.setLineDash(dash);
+   row.forEach((v,i)=>i?c.lineTo(axCoord[i],Y(v)):c.moveTo(axCoord[i],Y(v)));c.stroke()
+ }
+ const x=X(z),y=Y(s.peak[atSection]);
+ line(x,26,x,37,red,1.6);line(x,57,x,68,red,1.6);line(x,t,x,end,ink,1,[2,3]);
+ c.fillStyle=ocean;c.beginPath();c.arc(x,y,4.3,0,2*Math.PI);c.fill();
+ const mX=clamp(x+(z>0?-24:24),l+21,r-21);
+ c.fillStyle=bg;c.fillRect(mX-20,y-20,40,14);
+ label(s.peak[atSection].toFixed(3),mX,y-13,ocean,'center',true);
+}
+wholeBore.groups.forEach((s,i)=>{
+ const b=document.createElement('button');b.dataset.void=i;b.textContent=s.title;
+ b.onclick=()=>{chosenVoid=i;wFocus()};$('positions').appendChild(b)
+});
+$('wLayer').max=layers.length-1;$('wLayer').oninput=e=>{atSection=Number(e.target.value);queue()};
+$('wLocate').onclick=wFocus;
+function selectAx(e){
+ if(axCoord.length===0)return;
+ const x=e.clientX-axChart.getBoundingClientRect().left;
+ atSection=axCoord.reduce((j,v,i)=>Math.abs(v-x)<Math.abs(axCoord[j]-x)?i:j,0);queue()
+}
+axChart.onpointerdown=e=>{axChart.setPointerCapture(e.pointerId);selectAx(e)};
+axChart.onpointermove=e=>{if(axChart.hasPointerCapture(e.pointerId))selectAx(e)};
+axChart.onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();
+ atSection=e.key==='Home'?0:e.key==='End'?layers.length-1:clamp(atSection+(e.key==='ArrowRight'?1:-1),0,layers.length-1);queue()};
+$('W').onclick=()=>use('W');$('wP').onclick=()=>use('P');$('w8').onclick=()=>$('to8').click();$('wR').onclick=()=>$('to24').click();
+new ResizeObserver(queue).observe(axChart);
+
+use('C');
+</script>
+</body>
+</html>
