@@ -70,7 +70,9 @@ def grid(s, x, y, ws, hs, rows, *, font=2.53, bw=0.32, w=0.15, bank=False, shade
             xx += width
         dy += ht
         if j < len(rows) - 1:
-            s.line(x, dy, xx, dy, 0.25 if j == 0 or j == len(rows) - 2 and bank else w, AUX, ly="table")
+            s.line(
+                x, dy, xx, dy, 0.25 if j == 0 or j == len(rows) - 2 and bank else w, AUX, ly="table"
+            )
     s.rect(x, y, sum(ws), sum(hs), bw, INK, ly="table")
     return dy
 
@@ -83,7 +85,7 @@ def axial(s, i, x, y, sc, *, wt=0.48, col=INK, ly=None, whole=False, stop=None):
         r = (d.r1, d.r2)[i - 1]
         left = [(d.xc - r, d.endtop, 0), (d.xc - r, d.yc, tan(pi / 8)), (d.xc, d.Y[i - 1], 0)]
     elif i == 7:
-        left = [(34 - d.a, d.top, 0)]
+        left = [(29 - d.a, d.top, 0)]
     else:
         r = d.bends[i - 3]
         pts = [
@@ -98,7 +100,8 @@ def axial(s, i, x, y, sc, *, wt=0.48, col=INK, ly=None, whole=False, stop=None):
         ) + pts
     if whole:
         right = [
-            (d.L - u, v, left[j - 1][2] if j else 0) for j, (u, v, _) in reversed(list(enumerate(left)))
+            (d.L - u, v, left[j - 1][2] if j else 0)
+            for j, (u, v, _) in reversed(list(enumerate(left)))
         ]
     else:
         right = [(d.H if stop is None else stop, left[-1][1], 0)]
@@ -210,32 +213,39 @@ def sides(s, a):
         s.cl(X(pos), 31, bot + 5.6, 0.13, FINE)
     s.cad_dx(left, right, 23, y, "9980（全长 19960，右半跨对称）", scale=50)
     s.cad_dx(x, right, 28, y, "9800（计算跨径 19600）", scale=50)
-    s.cad_dx(left, x, 28, y, "180", scale=50, outside=True, tx=39.5)
+    s.cad_dx(left, x, 28, y, "180", scale=50, outside=True, tx=39.5, shared_right=True)
     s.cad_dy(y, bot, 36.8, left, scale=50)
     s.rect(left, y, right - left, 30, 0.13, INK, ly="conc")
     s.line(left, y + a["p"]["edge"] / 50, right, y + a["p"]["edge"] / 50, 0.13, SUB, ly="conc")
-    for u in d.one_ties:
-        s.line(X(u), y + d.top / 50, X(u), y + d.Y[0] / 50, 0.25, INK, ly="stirrup")
+    # 支座外两道与跨中共用箍单独标注。端部两道俯视按 1:10 示于 S-02。
+    for u in d.one_ties[2:-1]:
+        s.line(X(u), y + d.top / 50, X(u), y + d.Y[0] / 50, 0.35, INK, ly="stirrup")
     for ht in d.side_y + d.extra_y:
         extra = ht in d.extra_y
         s.line(
-            X(-150), y + ht / 50, X(d.endshort) if extra else right, y + ht / 50, 0.25, INK, ly="mesh"
+            X(-153),
+            y + ht / 50,
+            X(d.endshort) if extra else right,
+            y + ht / 50,
+            0.35,
+            INK,
+            ly="mesh",
         )
-    s.sym_mark(right, y - 1, bot + 1)
+    s.sym_mark(right, y - 1.65, bot + 1.65)
     for u, m in [(0, 1), (4900, 2), (9800, 3)]:
         s.cut_mark(X(u), y, bot, str(m), 1 if m < 3 else -1, bot_clear=0)
     for pt, xx, dx, tx in [
-        ((X(700), y + 270 / 50), 65, 29, "24N10  Φ8@200  端部"),
-        ((X(3425), y + 9.4), 119, 18, "183N8  φ8"),
-        ((X(5540), y + 370 / 50), 165, 28, "14N9  Φ6@200  通长"),
+        ((X(700), y + 255 / 50), 65, 29, "36N10  Φ6@130  端部"),
+        ((X(3425), y + 9.4), 119, 18, "181N8  φ8"),
+        ((X(5540), y + 450 / 50), 165, 28, "18N9  Φ6@130  通长"),
     ]:
         s.lead(pt, (xx, 33.7), xx + dx, tx, 2.5, col=INK)
-    s.text(218, 32.6, "主筋另见下图", 2.5, col=INK)
-    s.cad_dx(X(-100), X(2300), 73, bot, "30×80=2400", scale=50)
+    s.text(218, 32.6, "跨中共用一道箍", 2.5, col=INK)
+    s.cad_dx(X(220), X(2300), 73, bot, "26×80=2080", scale=50)
     s.cad_dx(X(2300), right, 73, bot, "60×125=7500", scale=50)
-    s.text(42.2, 71, "30+50", 2.5, "r", INK)
-    s.line(left, 66.7, left, 74, 0.13, AUX, ly="dim")
-    s.line(left, 73, X(-100), 73, 0.13, INK, ly="dim")
+    s.cad_dx(left, X(220), 73, bot, "400", scale=50, outside=True, tx=39.3, shared_right=True)
+    # 第二幅前留出独立端部尺寸链。第一与第二道另见放大。
+    s.text(34, 77.2, "端部 400 = 31 + 105 + 2×95 + 74，支座外两道箍见 S-02", 2.5, "l", INK)
     # 第二幅 1:25。从最后一排下切点以里才断开，余段为六排通长钢筋。
     sc = 25
     x = left + d.a / sc
@@ -245,7 +255,7 @@ def sides(s, a):
     cut1 = x + ca / sc
     cut2 = cut1 + 4.5
     right = cut2 + (d.H - cb) / sc
-    s.view_title(141, 77.3, "1/2 主受力钢筋及弯起位置（中段断开）", "1:25")
+    s.view_title(163, 77.3, "1/2 主受力钢筋及弯起位置（中段断开）", "1:25")
     s.cad_dy(y, bot, 36.8, left, scale=sc)
     X = lambda u: x + u / sc
     for xl, xr in ((left, cut1), (cut2, right)):
@@ -258,7 +268,7 @@ def sides(s, a):
         s.zigzag(xx, y, bot, INK)
     for xx in (x, right):
         s.cl(xx, y - 1, bot + 1.7)
-    s.sym_mark(right, y - 1, bot + 1)
+    s.sym_mark(right, y - 1.65, bot + 1.65)
     s.pin(x, bot, 0.84, INK)
     for i in range(1, 8):
         axial(s, i, x, y, sc, wt=0.35, stop=ca)
@@ -295,62 +305,71 @@ def sides(s, a):
 
 
 def sections(s, a):
-    # 截面图按投影画邻近箍筋及横筋，支座中心横臂为实切。
+    # 上排剖面按 1:40 画模板、腰筋和翼板。圈内主筋及箍底单列 1:10。
     e = a["p"]["edge"]
     for k, (cx, u, title_) in enumerate(
-        zip([273, 325, 377], [0, 4900, 9800], ["支座", "四分点", "跨中"])
+        zip([272, 326, 380], [0, 4900, 9800], ["支座", "四分点", "跨中"])
     ):
-        s.view_title(cx, 14, title_, "1:50", section=str(k + 1))
-        y = 25.3
-        Y = lambda dep, y=y: y + dep / 50
-        X = lambda z, cx=cx: cx + z / 50
-        s.poly(tpoints(cx, y, 50, e), 0.13, INK, "conc", True)
-        s.cl(cx, y - 2.3, Y(1500) + 2, 0.13, FINE)
-        s.cad_dx(X(-1050), X(1050), 22.1, y, scale=50, sz=2.38)
-        s.cad_dx(X(-100), X(100), 59.5, Y(1500), scale=50, outside=True, tx=cx + 7.5)
+        s.view_title(cx, 14, title_, "1:40", section=str(k + 1))
+        y = 24.5
+        Y = lambda dep, y=y: y + dep / 40
+        X = lambda z, cx=cx: cx + z / 40
+        s.poly(tpoints(cx, y, 40, e), 0.13, INK, "conc", True)
+        s.cl(cx, y - 1.4, Y(1500) + 1.6, 0.13, FINE)
+        s.cad_dx(X(-1050), X(1050), 22, y, scale=40)
         if k == 0:
-            s.cad_dy(y, Y(1500), 248, X(-1050), scale=50, sz=2.36)
-        if k == 2:
+            s.cad_dy(y, Y(1500), 244.5, X(-1050), scale=40, tx=246.7)
+            s.line(244.5, Y(1500), X(-100), Y(1500), 0.13, SUB, ly="dim")
+        elif k == 2:
+            s.cad_dy(y, Y(e), 407.9, X(1050), scale=40, ty=y + 6.4, tx=406.9, rot=0, outside=True)
+            s.line(X(-100), Y(160), 357, Y(160), 0.13, SUB, ly="dim")
             s.cad_dy(
-                y, Y(e), 401.8, X(1050), scale=50, sz=2.24, ty=y - 4.3, tx=401.8, rot=0, outside=True
+                y,
+                Y(160),
+                361,
+                X(-100),
+                scale=40,
+                ty=y + 8.6,
+                tx=361,
+                rot=0,
+                outside=True,
+                ext=False,
             )
-            s.line(X(100), Y(160), 406.4, Y(160), 0.12, SUB, ly="dim")
-            s.cad_dy(
-                y, Y(160), 406.4, X(1050), scale=50, sz=2.25, ty=y + 8.5, tx=406.4, rot=0, outside=True
-            )
-        for zz in [-1, 1]:
-            for depth, di in zip(d.Y[: d.layers(u)], d.D):
-                s.circle(X(zz * 39), Y(depth), d.OD[di] / 100, 0, INK, INK, "rebar")
-            s.circle(X(zz * 39), Y(d.top), d.OD[28] / 100, 0.08, INK, INK, "rebar")
+        for zz in (-1, 1):
+            # 按实际交点画 N7、N8 竖肢、腰筋和翼板纵筋，局部钩形见 S-02。
+            s.circle(X(zz * d.z), Y(d.top), 0.42, 0, INK, INK, "rebar")
+            s.line(X(zz * d.leg), Y(d.top), X(zz * d.leg), Y(1240), 0.35, INK, ly="stirrup")
             for dep in d.side_y + (d.extra_y if k == 0 else []):
-                s.circle(X(zz * (70 if dep in d.extra_y else 69)), Y(dep), 0.133, 0.06, INK, INK, "mesh")
-            for z in a["det"]["zs"]:
-                s.circle(X(zz * z), Y(d.ydeck), 0.13, 0.07, INK, INK, "mesh")
+                if dep < 1240:
+                    s.circle(X(zz * d.zs(6)), Y(dep), 0.31, 0, INK, INK, "mesh")
+            for z0 in a["det"]["zs"]:
+                s.circle(X(zz * z0), Y(d.ydeck), 0.34, 0, INK, INK, "mesh")
             if k == 0:
-                s.line(X(zz * 270), Y(41), X(zz * 750), Y(41), 0.45, INK, ly="slant")
-        s.line(X(-1020), Y(d.ytie), X(1020), Y(d.ytie), 0.25, INK, ly="mesh")
-        s.poly([(X(z), Y(de)) for w, de, z in hoop(u, 6)], 0.17, INK, "stirrup")
+                s.line(X(zz * 276.25), Y(d.y3), X(zz * 756.25), Y(d.y3), 0.35, INK, ly="slant")
+        if k != 0:
+            s.line(X(-1020), Y(d.ytie), X(1020), Y(d.ytie), 0.35, INK, ly="mesh")
         if k == 0:
-            s.lead((X(605), Y(41)), (cx + 9, 34), cx + 22, "N3 横锚", col=INK)
-            s.lead((X(-69), Y(570)), (cx - 9, 40), cx - 22, "N9、N10", 2.5, "r", INK)
-            s.lead((X(39), Y(1420)), (cx + 9, 49.4), cx + 22, "N1、N2", col=INK)
+            s.lead((X(385), Y(d.y3)), (cx + 12, 35), cx + 22, "N3 横锚", col=INK)
+            s.lead((X(-d.zs(6)), Y(580)), (cx - 9, 42), cx - 22, "N9、N10", 2.5, "r", INK)
+            s.lead((X(d.leg), Y(930)), (cx + 9, 51), cx + 22, "N8 竖肢", col=INK)
         elif k == 1:
-            s.lead((X(-39), Y(82)), (cx - 9, 34), cx - 22, "N7 Φ28", 2.5, "r", INK)
-            s.lead((X(61.5), Y(750)), (cx + 11, 40), cx + 23, "N8 双肢", col=INK)
-            s.lead((X(-39), Y(1356)), (cx - 10, 48.5), cx - 23, "N1～N6", 2.5, "r", INK)
+            s.lead((X(-d.z), Y(d.top)), (cx - 9, 35), cx - 22, "N7 Φ28", 2.5, "r", INK)
+            s.lead((X(d.leg), Y(710)), (cx + 11, 43), cx + 23, "N8 双肢", col=INK)
+            s.lead((X(-d.zs(6)), Y(970)), (cx - 10, 51), cx - 23, "N9 Φ6", 2.5, "r", INK)
         else:
-            s.lead((X(700), Y(58.2)), (cx + 9, 34.5), cx + 22, "N11、N12", col=INK)
-            s.lead((X(-69), Y(770)), (cx - 10, 40.2), cx - 23, "N9 Φ6", 2.5, "r", INK)
-            s.lead((X(39), Y(1360)), (cx + 10, 49), cx + 23, "N1～N6", col=INK)
-        # 梁底放大对应范围，半径覆盖底部 260 mm，图幅外有留白。
-        s.circle(cx, Y(1370), 3.42, 0.13, INK, ly="barref")
-        s.lead((cx - 3, Y(1445)), (cx - 8, 56.7), cx - 21, "详下图", 2.5, "r", INK)
-        s.view_title(cx, 63.6, "梁底局部 " + str(k + 1), "1:10")
-        # 梁底 1:10 断面，包含六排标称外径。支座只余两排。
-        y = 70
+            s.lead((X(290), Y(d.ydeck)), (cx + 12, 35.5), cx + 22, "N11、N12", col=INK)
+            s.lead((X(-d.zs(6)), Y(710)), (cx - 10, 43), cx - 23, "N9 Φ6", 2.5, "r", INK)
+            s.lead((X(d.leg), Y(930)), (cx + 10, 51), cx + 23, "N8 竖肢", col=INK)
+        s.circle(cx, Y(1370), 4.18, 0.13, INK, ly="barref")
+        s.lead((cx - 4.18, Y(1370)), (cx - 9, 58.85), cx - 22, "梁底放大", 2.5, "r", INK)
+        s.cad_dx(X(-100), X(100), 64.8, Y(1500), scale=40, outside=True, tx=cx + 8.8, ty=63)
+        s.view_title(cx, 68.7, "梁底局部 " + str(k + 1), "1:10")
+        y = 75
         X = lambda z, cx=cx: cx + z / 10
         Y = lambda de, y=y: y + (de - 1240) / 10
-        s.poly([(X(-100), y), (X(-100), Y(1500)), (X(100), Y(1500)), (X(100), y)], 0.13, INK, "conc")
+        s.poly(
+            [(X(-100), y), (X(-100), Y(1500)), (X(100), Y(1500)), (X(100), y)], 0.13, INK, "conc"
+        )
         s.poly(
             [
                 (X(-100), y),
@@ -360,51 +379,42 @@ def sections(s, a):
                 (cx + 2, y),
                 (X(100), y),
             ],
-            0.16,
+            0.13,
             INK,
             "dim",
         )
         s.poly(
             [(X(-d.leg), y)]
-            + [(X(z), Y(de)) for w, de, z in hoop(u, 5) if de >= 1240]
+            + [(X(z), Y(de)) for w, de, z in hoop(u, 3) if de >= 1240]
             + [(X(d.leg), y)],
-            0.32,
+            0.35,
             INK,
             "stirrup",
         )
-        for zz in [-1, 1]:
-            for depth, di in zip(d.Y[: d.layers(u)], d.D):
-                s.circle(X(zz * 39), Y(depth), d.OD[di] / 20, 0, INK, INK, "rebar")
-            for dep in [1370] + ([1270] if k == 0 else []):
-                s.circle(
-                    X(zz * (70 if dep == 1270 else 69)),
-                    Y(dep),
-                    0.45 if dep == 1270 else 0.35,
-                    0.11,
-                    INK,
-                    INK,
-                    "mesh",
-                )
-        for l, r in [(-100, -39), (-39, 39), (39, 100)]:
-            s.cad_dx(X(l), X(r), 100, Y(1500), scale=10, sz=2.14)
-        s.cad_dx(X(-100), X(100), 105, 100, scale=10, sz=2.21)
+        for zz in (-1, 1):
+            for depth in d.Y[: d.layers(u)]:
+                s.circle(X(zz * d.z), Y(depth), 0.87, 0, INK, INK, "rebar")
+            if k == 0:
+                s.circle(X(zz * d.zs(6)), Y(d.extra_y[-1]), 0.39, 0, INK, INK, "mesh")
+        for li, ri in [(-100, -d.z), (-d.z, d.z), (d.z, 100)]:
+            s.cad_dx(X(li), X(ri), 105.35, Y(1500), scale=10, dec=2 if abs(li - ri) < 70 else 1)
         if k == 0:
-            s.cad_dy(Y(1448), Y(1500), cx + 14.7, cx + 10, scale=10, sz=2.25, side=1)
-            s.lead((X(-70), Y(1270)), (cx - 16, 76.3), cx - 23, "N10", 2.15, "r", INK)
-            s.lead((X(-61.5), Y(1410)), (cx - 16, 83), cx - 23, "N8", 2.15, "r", INK)
-        if k == 1:
-            s.cad_dy(Y(1283.9), Y(1448), cx - 15, cx - 10, scale=10, sz=2.26, dec=1)
-            s.lead((X(69), Y(1370)), (cx + 16, 80.8), cx + 23, "N9", 2.18, col=INK)
-        if k == 2:
+            s.cad_dy(Y(d.Y[0]), Y(1500), cx + 14.7, cx + 10, scale=10, dec=1, side=1)
+            s.lead((X(-d.zs(6)), Y(1295)), (cx - 16, 82.3), cx - 23, "N10", 2.5, "r", INK)
+            s.lead((X(-d.leg), Y(1410)), (cx - 16, 89), cx - 23, "N8", 2.5, "r", INK)
+        elif k == 1:
+            s.cad_dy(Y(d.Y[-1]), Y(d.Y[0]), cx - 15, cx - 10, scale=10, dec=1)
+            s.lead((X(d.leg), Y(1340)), (cx + 16, 86), cx + 23, "N8", 2.5, col=INK)
+        else:
             for j, dep in enumerate(d.Y):
-                s.line(cx + 5.7, Y(dep), cx + 14, Y(dep), 0.13, SUB, ly="dim")
-                s.text(cx + 14.9, Y(dep), f"2N{j + 1} Φ{d.D[j]}", 2.11, "l", INK)
-        s.text(cx, 108.7, ("2Φ32 + 2Φ28" if k == 0 else "8Φ32 + 2Φ28 + 2Φ22"), 2.37, col=INK)
+                s.line(X(d.z) + 0.87, Y(dep), cx + 13, Y(dep), 0.13, SUB, ly="dim")
+                s.text(cx + 13.6, Y(dep), f"2N{j + 1} Φ{d.D[j]}", 2.5, "l", INK)
+        s.text(cx, 109.1, ("2Φ32 + 2Φ25" if k == 0 else "8Φ32 + 2Φ25 + 2Φ22"), 2.5, col=INK)
     s.text(
         326,
         113.3,
-        "断面投影另示邻近箍筋与翼板横筋。钢筋图按轴线尺寸放样。",
-        2.34,
+        "圈内钢筋详梁底放大图。圆点示钢筋轴位，投影含相邻箍筋及翼板横筋，钩形详 S-02。",
+        2.5,
         col=INK,
     )
 
@@ -451,7 +461,7 @@ def shapes(s, a):
         ]
     ):
         s.text(34, 173 + 4.6 * i, t, 2.5, "l", INK)
-    s.text(236, 169, "N3～N6 中间弯折内径 20d", 2.48, "r", INK)
+    s.text(236, 169, "N3～N6 中间弯折内径 20d+12", 2.48, "r", INK)
     s.text(236, 174, "N1～N7 均为整根，按计算展开长订料", 2.42, "r", INK)
     for i, y in [(2, 216.3), (1, 224.2)]:
         r = data[i - 1]
@@ -470,8 +480,16 @@ def shapes(s, a):
             "r",
             INK,
         )
-    s.cad_dy(216.3 + d.endtop / 50, 216.3 + d.yc / 50, 36.8, x + (-92) / 50, scale=50, sz=2.32, dec=1)
-    s.text(84, 237, "N1、N2 端竖直段均为 1232.5", 2.38, "l", INK)
+    s.cad_dy(
+        216.3 + d.endtop / 50,
+        216.3 + d.yc / 50,
+        36.8,
+        x + (d.xc - d.r2) / 50,
+        scale=50,
+        sz=2.32,
+        dec=1,
+    )
+    s.text(84, 237, "N1、N2 端竖直段均为 1235.1", 2.38, "l", INK)
     s.text(84, 241.5, "切头抵 N7 下缘绑牢，见 S-02", 2.38, "l", INK)
     s.text(52, 241.5, "两列均过支点上弯", 2.38, "l", INK)
     # 用第二支小样单独表示远侧横臂。近、远两根的立面投影重合。
@@ -485,9 +503,9 @@ def shapes(s, a):
     s.view_title(137, 259.6, "直筋下料示意（每根全长）")
     notes = [
         "架立，两侧各 1 根",
-        "腹板每侧 7 根，y=170 起，@200",
-        "每端每侧 6 根，y=270 起，@200",
-        "横向，y=46.6，@100，支点跳过",
+        "腹板每侧 9 根，y=190 起，@130",
+        "每端每侧 9 根，y=255 起，@130",
+        "横向，y=46.6，端距 94+186+110+90，余 @100",
         "纵向，y=58.2，每翼 7 根，详 S-02",
         "横向，每端 1 根，支点外移 25.1",
     ]
@@ -501,16 +519,16 @@ def shapes(s, a):
         s.text(x + 42, yy, lab, 2.5, "l", INK)
     # 双肢箍筋按真形另画，不与细长的支点竖肢重叠。
     x0, y0 = 255, 254.4
-    s.poly([(x0 + z / 50, y0 + (y - 59.5) / 50) for u, y, z in hoop(0, 3)], 0.35, INK, "stirrup")
-    s.cad_dy(y0, y0 + (1470.5 - 59.5) / 50, 249.5, x0 - 1.23, scale=50, dec=1)
-    s.cad_dx(x0 - 1.23, x0 + 1.23, y0 + 30.4, y0 + 28.22, scale=50, outside=True, tx=x0 + 7.8)
+    s.poly([(x0 + z / 50, y0 + (y - 63.25) / 50) for u, y, z in hoop(0, 3)], 0.35, INK, "stirrup")
+    s.cad_dy(y0, y0 + (1469.25 - 63.25) / 50, 249.5, x0 - 1.24, scale=50, dec=1)
+    s.cad_dx(x0 - 1.24, x0 + 1.24, y0 + 30.4, y0 + 28.12, scale=50, outside=True, tx=x0 + 7.8)
     s.view_title(282, 255.2, "N8 箍筋大样", "1:50")
     for j, t in enumerate(
         [
-            "183N8  φ8  双肢 U 箍",
-            f"L={data[7]['length']:.1f}    R22.5",
+            "181N8  φ8  双肢 U 箍",
+            f"L={data[7]['length']:.1f}    R22.75",
             "两钩 135°，尾直段 48",
-            "转钩 18°，逐道换侧",
+            "转钩 16°，逐道换侧",
             "钩头投影详 S-02",
         ]
     ):
@@ -522,7 +540,17 @@ def schedule(s, a):
     c = g["steel"]
     s.view_title(327, 118.4, "一片主梁钢筋明细表")
     rows = [
-        ["编号", "部位", "级别", "直径\nmm", "根数", "单长\nm", "总长\nm", "单位重\nkg/m", "质量\nkg"]
+        [
+            "编号",
+            "部位",
+            "级别",
+            "直径\nmm",
+            "根数",
+            "单长\nm",
+            "总长\nm",
+            "单位重\nkg/m",
+            "质量\nkg",
+        ]
     ]
     for r in c["rows"]:
         rows.append(
@@ -568,10 +596,10 @@ def schedule(s, a):
     )
     s.text(247, 212.2, "注", 3.5, "l", INK, True)
     t = [
-        f"1.  第 2 组原题。安全等级{p['name']}，设计使用年限 100 年，Ⅱ类冻融。图示尺寸除注明外均用 mm。",
-        "2.  按工厂预制。梁高 1500，腹板宽 200，翼板根厚 160、翼端厚 80，板底直线过渡。",
-        "3.  Φ 为 HRB400，φ 为 HPB300。外层最小保护层按 25 控制且各筋不小于公称直径，骨架列间净距 42.2。",
-        "4.  N8 自端面 30 起，次道距端 80，再按图示分区，跨中一道共用。端部加密腰筋至支座内侧 2800。",
+        f"1.  第 2 组。安全等级{p['name']}，设计使用年限 100 年，Ⅱ-C 冻融。图示尺寸除注明外均用 mm。",
+        "2.  工厂预制。梁高 1500，腹板 200，翼板根厚 160、端厚 80。粗集料 5～10 单粒级，密筋处试拼试浇。",
+        "3.  Φ 为 HRB400，φ 为 HPB300。外层最小保护层按 25 控制且各筋不小于公称直径，骨架列间净距 42.7。",
+        "4.  N8 自端面 31 起，端外两道 u=-149、-44，跨中一道共用。N10 至支座内侧 2800，与 N9 错开 65。",
         "5.  骨架侧面双面焊，弯处每面 5d，纵向短缝每面 2.5d，异径取大。弯折、焊位、翼板及箍钩详 S-02。",
         f"6.  以支点连线为基准向上设二次抛物线预拱，跨中 {a['w']['adopt']:.1f}，四分点 {a['w']['quarter']:.1f}。兜底吊点对准两支座。",
         "7.  端部与跨中设横隔梁，间距 9800。横向连接、桥面局部受力及支座另行设计，材料表只计主梁本体。",
@@ -582,7 +610,11 @@ def schedule(s, a):
 
 def plan(dest, a, ly):
     s = Sheet(
-        dest / PLAN, *PLAN_SIZE, "S-01" + "  主梁配筋图  " + "第 2 组原题", layout=ly, actual_size=True
+        dest / PLAN,
+        *PLAN_SIZE,
+        "S-01" + "  主梁配筋图  " + "第 2 组原题",
+        layout=ly,
+        actual_size=True,
     )
     title(s, 1, a)
     sides(s, a)
@@ -603,7 +635,7 @@ def detail_n3(s):
     s.line(40, 103, 151, 103, 0.13, SUB, (4, 1, 0.7, 1), "axis")
     for z in (100, 290, 430, 560, 700):
         s.line(X(-150), Y(z), 151, Y(z), 0.25, INK, ly="mesh")
-    for u in [-100, *range(100, 901, 100)]:
+    for u in [v for v in d.wing_x if v <= 900]:
         y0 = 23
         for xl, xr, yt, yb in [
             (70, 96, 26.4, 30.2),
@@ -615,12 +647,15 @@ def detail_n3(s):
             if xl - 1 <= X(u) <= xr + 1:
                 s.line(X(u), y0, X(u), yt, 0.25, INK, ly="mesh")
                 y0 = yb
-        s.line(X(u), y0, X(u), 103, 0.25, INK, ly="mesh")
+        if u == -86:
+            s.line(X(u), y0, X(u), 97.0, 0.35, INK, ly="mesh")
+            y0 = 101.0
+        s.line(X(u), y0, X(u), 103, 0.35, INK, ly="mesh")
     s.line(X(d.u13), Y(765), X(d.u13), 103, 0.35, INK, ly="mesh")
-    pts = [(X(u), Y(z)) for u, y, z in main(3, 1, 1)[:92]] + [(151, Y(39))]
+    pts = [(X(u), Y(z)) for u, y, z in main(3, 1, 1)[:92]] + [(151, Y(d.z))]
     s.poly(pts, 0.35, INK, "slant")
     s.line(X(d.u13 / 2), Y(420), X(d.u13 / 2), Y(310), 0.35, INK, ly="slant")
-    for u, z, label in [(0, 270, "Q"), (d.bends[0]["Ta"], 39, "P")]:
+    for u, z, label in [(0, 276.25, "Q"), (d.bends[0]["Ta"], d.z, "P")]:
         s.circle(X(u), Y(z), 0.78, 0.13, INK, WHITE, "barref")
         s.text(
             X(u) + (3 if label == "Q" else 0),
@@ -630,18 +665,27 @@ def detail_n3(s):
             col=INK,
         )
     s.cad_dx(X(-180), x, 110, 104, scale=10)
-    s.cad_dx(x, X(900), 110, 104, "u 正向   9×100=900", scale=10)
-    s.cad_dy(Y(750), Y(270), 36.5, 42, scale=10)
-    s.cad_dy(Y(270), Y(0), 36.5, 42, scale=10)
+    s.cad_dx(x, X(900), 110, 104, "u 正向   100+110+90+6×100=900", scale=10)
+    # 两个竖肢与 N1、N2 的竖向轴线实投影。
+    for u, z0, r0, ly in [
+        (-149, d.leg, 0.40, "stirrup"),
+        (-44, d.leg, 0.40, "stirrup"),
+        (d.xc - d.r1, d.z, 1.13, "rebar"),
+        (d.xc - d.r2, d.z, 0.91, "rebar"),
+    ]:
+        s.circle(X(u), Y(z0), r0, 0, INK, INK, ly)
+    s.lead((X(-149), Y(d.leg)), (44, 89.5), 50, "N8", 2.5, col=INK)
+    s.cad_dy(Y(756.25), Y(276.25), 36.5, 42, scale=10)
+    s.cad_dy(Y(276.25), Y(0), 36.5, 42, scale=10, dec=2)
     s.text(54, 20.8, "支座中心 u=0", 2.5, col=INK)
-    s.text(110, 20.8, "N11  Φ12@100，支点跳过一道", 2.5, col=INK)
-    s.lead((X(-25.1), Y(750)), (70, 30.2), 96, "N13  Φ22  通横向", col=INK)
+    s.text(110, 20.8, "N11  Φ12  端部变距，余 @100", 2.5, col=INK)
+    s.lead((X(-25.1), Y(756.25)), (70, 30.2), 96, "N13  Φ22  通横向", col=INK)
     s.lead((x, Y(570)), (75, 41), 103, "N3  Φ22  向外横锚", col=INK)
     s.lead((X(d.u13 / 2), Y(370)), (81, 58), 125, "N3 与 N13 每面焊长 110", col=INK)
     s.lead((101, Y(290)), (117, 68), 149, "N12  纵向分布筋", col=INK)
     # 引线落在实际椭圆弧。取 z=83 的轴线点。
     s.lead(
-        (X((231 - sqrt(231**2 - (270 - 83) ** 2)) / sqrt(2)), Y(83)),
+        (X((237 - sqrt(237**2 - (276.25 - 83) ** 2)) / sqrt(2)), Y(83)),
         (87, 85),
         138,
         "弯弧在平面上的投影为椭圆弧",
@@ -649,40 +693,43 @@ def detail_n3(s):
     )
     for j, txt in enumerate(
         [
-            "u 向跨中，y 自顶向下，z 自腹板中心横向量取。负 z 侧镜像。",
+            "N8 前两道 u=-149、-44，首排端内 u=51、146、220，竖肢 |z|=62。",
             "N3、N13 的 y 均为 41。上下两面各焊 110，范围 |z|=310～420。",
-            "N11 在 u=-100、100、200、… 处通过。支点处由 N13 补入。",
+            "N11 位于 u=-86、100、210、300，继以 190×100 至 19300，右端镜像。",
         ]
     ):
         s.text(35, 115 + j * 5.6, txt, 2.5, "l", INK)
     # 真形的两个互相垂直的坐标方向为 (1,1,0)/√2 和 (0,0,1)。
     s.view_title(221, 14, "N3 上弯真形（斜向与横向）", "1:10")
     xo, yo = 183, 99
-    r = 23.1
-    Y = lambda z: yo - (z - 39) / 10
+    r = 23.7
+    Y = lambda z: yo - (z - d.z) / 10
     s.curve(
-        [(xo, Y(750), 0), (xo, Y(270), tan(pi / 8)), (xo + r, yo, 0), (276, yo, 0)], 0.35, INK, "slant"
+        [(xo, Y(756.25), 0), (xo, Y(276.25), tan(pi / 8)), (xo + r, yo, 0), (276, yo, 0)],
+        0.35,
+        INK,
+        "slant",
     )
-    s.line(xo, Y(270), xo, yo, 0.13, FINE, (2, 1), "hidden")
+    s.line(xo, Y(276.25), xo, yo, 0.13, FINE, (2, 1), "hidden")
     s.line(xo, yo, xo + r, yo, 0.13, FINE, (2, 1), "hidden")
-    s.line(xo, Y(270), xo + r + 4, Y(270), 0.13, SUB, (3, 0.8, 0.6, 0.8), "axis")
-    s.line(xo + r, Y(270) - 4, xo + r, yo, 0.13, SUB, (3, 0.8, 0.6, 0.8), "axis")
-    s.cad_dy(Y(750), Y(270), 173, xo, scale=10)
-    s.cad_dy(Y(270), yo, 173, xo, scale=10)
-    s.cad_dy(Y(750), yo, 166, xo, scale=10)
+    s.line(xo, Y(276.25), xo + r + 4, Y(276.25), 0.13, SUB, (3, 0.8, 0.6, 0.8), "axis")
+    s.line(xo + r, Y(276.25) - 4, xo + r, yo, 0.13, SUB, (3, 0.8, 0.6, 0.8), "axis")
+    s.cad_dy(Y(756.25), Y(276.25), 173, xo, scale=10)
+    s.cad_dy(Y(276.25), yo, 173, xo, scale=10)
+    s.cad_dy(Y(756.25), yo, 166, xo, scale=10)
     s.cad_dx(xo, xo + r, 106, yo, scale=10)
-    s.lead((xo + r - r / sqrt(2), yo - r + r / sqrt(2)), (216, 65.97), 244, "R231    90°", col=INK)
-    s.text(186, Y(270) - 3.4, "Q", 2.5, col=INK)
+    s.lead((xo + r - r / sqrt(2), yo - r + r / sqrt(2)), (216, 65.97), 244, "R237    90°", col=INK)
+    s.text(186, Y(276.25) - 3.4, "Q", 2.5, col=INK)
     s.text(xo + r + 3.4, yo - 3, "P", 2.5, col=INK)
     s.text(xo + 2.5, yo + 2.6, "O", 2.5, col=INK)
-    s.text(248, 95.8, "沿 45° 斜直段，下接 R231", 2.5, col=INK)
+    s.text(248, 95.8, "沿 45° 斜直段，下接 R237", 2.5, col=INK)
     s.text(190, 27.9, "N3 横锚放样坐标（u，y，z）", 3.5, "l", INK)
     for j, t in enumerate(
         [
-            "O  (0, 41, 39)    理论交点",
-            "P  (163.34, 204.34, 39)    斜直段切点",
-            "Q  (0, 41, 270)    横直段切点",
-            "端点  (0, 41, 750)",
+            "O  (0, 41, 39.25)    理论交点",
+            "P  (167.58, 208.58, 39.25)    斜直段切点",
+            "Q  (0, 41, 276.25)    横直段切点",
+            "端点  (0, 41, 756.25)",
         ]
     ):
         s.text(190, 35 + 6.2 * j, t, 2.5, "l", INK)
@@ -690,7 +737,7 @@ def detail_n3(s):
         [
             "斜直段在纵剖面上为 45°，上弯转入横桥向，下弯在纵竖平面。",
             "同一根 N3 两端均朝同侧翼板，外伸 480，空间弯折处不得施焊。",
-            "上弧长 362.85，下弧长 181.43，斜直段净长 1575.36。",
+            "上弧长 372.28，下弧长 186.14，斜直段净长 1569.28。",
         ]
     ):
         s.text(162, 115 + j * 5.6, txt, 2.5, "l", INK)
@@ -712,30 +759,35 @@ def detail_hoop(s):
     s.line(X(-210), Y(0), X(210), Y(0), 0.13, INK, ly="conc")
     s.cl(cx, 20, 68)
     for v in (-1, 1):
-        s.circle(X(39 * v), Y(82), 15.8 / k, 0, INK, INK, "rebar")
+        s.circle(X(d.z * v), Y(d.top), 15.8 / k, 0, INK, INK, "rebar")
         s.circle(X(100 * v), Y(58.2), 4.65 / k, 0, INK, INK, "mesh")
-        s.circle(X(69 * v), Y(170), 3.5 / k, 0, INK, INK, "mesh")
+        s.circle(X(d.zs(6) * v), Y(190), 3.5 / k, 0, INK, INK, "mesh")
     s.line(X(-210), Y(d.ytie), X(210), Y(d.ytie), 0.35, INK, ly="mesh")
-    arm = hoop(0, 1)
+    arm = [(u - 51, y, z) for u, y, z in hoop(51, 1)]
     for v, path in [(-1, arm), (1, list(reversed(arm)))]:
-        s.poly([(X(z), Y(y)) for _, y, z in path[:137]] + [(X(v * d.leg), Y(191))], 0.35, INK, "stirrup")
-    s.lead((X(-39), Y(82)), (318, 45), 295, "N7  Φ28", 2.5, "r", INK)
-    s.lead((X(-69), Y(170)), (311, 57), 295, "N9  Φ6", 2.5, "r", INK)
+        s.poly(
+            [(X(z), Y(y)) for _, y, z in path[:137]] + [(X(v * d.leg), Y(191))],
+            0.35,
+            INK,
+            "stirrup",
+        )
+    s.lead((X(-d.z), Y(d.top)), (318, 45), 295, "N7  Φ28", 2.5, "r", INK)
+    s.lead((X(-d.zs(6)), Y(190)), (311, 66.3), 295, "N9  Φ6", 2.5, "r", INK)
     s.lead((X(100), Y(58.2)), (379, 29.7), 402, "N12  Φ8", col=INK)
-    s.lead((X(9), Y(98)), (373, 52), 403, "两钩 135°，尾直 48", col=INK)
-    s.cad_dx(X(-61.5), X(61.5), 72.3, Y(191), scale=4)
+    s.lead((X(arm[0][2]), Y(arm[0][1])), (373, 52), 403, "两钩 135°，尾直 48", col=INK)
+    s.cad_dx(X(-d.leg), X(d.leg), 72.3, Y(191), scale=4)
     s.text(300, 69.4, "-z", 2.5, col=INK)
     s.text(398, 69.4, "+z", 2.5, col=INK)
     s.view_title(cx, 77, "N8 钩头俯视（奇数道）", "1:4")
     Y = lambda u: 88 + u / k
     for zz in [-1, 1]:
-        s.line(X(zz * 39), 84, X(zz * 39), 99, 0.35, INK, ly="rebar")
-        s.circle(X(zz * 61.5), 88, 1, 0, INK, INK, "stirrup")
+        s.line(X(zz * d.z), 84, X(zz * d.z), 99, 0.35, INK, ly="rebar")
+        s.circle(X(zz * d.leg), 88, 1, 0, INK, INK, "stirrup")
     s.line(X(-90), 88, X(92), 88, 0.13, SUB, (4, 1, 0.7, 1), "axis")
     for path in (arm, list(reversed(arm))):
         s.poly([(X(z), Y(u)) for u, _, z in path[:137]], 0.35, INK, "stirrup")
-    s.poly(seq(X(61.5), 88, 11, 180, 162), 0.13, SUB, "dim")
-    s.text(345, 96.8, "18°", 2.5, col=INK)
+    s.poly(seq(X(d.leg), 88, 11, 180, 164), 0.13, SUB, "dim")
+    s.text(345, 96.8, "16°", 2.5, col=INK)
     s.text(378, 86, "向跨中", 2.5, "l", INK)
     s.line(375, 84, 375, 96, 0.13, AUX, ly="dim")
     s.arrow(375, 96, 90, 2, INK)
@@ -743,11 +795,11 @@ def detail_hoop(s):
     s.text(366, 85.1, "+z 钩", 2.5, col=INK)
     for j, txt in enumerate(
         [
-            "中心线 R22.5，弯曲内径 37。两竖肢轴线 |z|=61.5。",
-            "从左端起，奇数道 +z 钩向跨中转 18°，偶数道换 -z 钩。",
-            "跨中第 92 道按左半跨方向。上包 N7，底部圆角包 N1。",
-            "上、下圆弧极值 y=59.5、1470.5，竖肢直长 1366。",
-            "侧筋绑于竖肢外侧，N9、N10 的 |z| 分别为 69、70.15。",
+            "中心线 R22.75，弯曲内径 37.5。两竖肢轴线 |z|=62。",
+            "从左端起，奇数道 +z 钩向跨中转 16°，偶数道换 -z 钩。",
+            "跨中第 91 道向 +u 转钩。上包 N7，底部圆角包 N1。",
+            "上、下圆弧极值 y=63.25、1469.25，竖肢直长 1360.5。",
+            "侧筋绑于竖肢外侧，N9、N10 均为 |z|=69.5。",
         ]
     ):
         s.text(291, 103.8 + j * 5.6, txt, 2.5, "l", INK, limit=113)
@@ -766,22 +818,30 @@ def detail_end(s):
         s.line(X(-180), y, X(320), y, 0.25, INK, ly="conc")
     for y in (191, 195.5):
         s.poly(
-            [(39.5, y), (92, y), (93.5, y - 1.1), (95, y + 1.1), (96.5, y), (142.5, y)], 0.13, INK, "dim"
+            [(39.5, y), (92, y), (93.5, y - 1.1), (95, y + 1.1), (96.5, y), (142.5, y)],
+            0.13,
+            INK,
+            "dim",
         )
     for y1, y2 in ((145, 191), (195.5, 236)):
         s.line(X(-180), y1, X(-180), y2, 0.25, INK, ly="conc")
         s.zigzag(X(320), y1, y2, INK)
         s.cl(x, y1 - (2 if y1 == 145 else 0), y2 + (8 if y2 == 236 else 0), 0.13, SUB)
-    s.line(X(-146), Y(82), X(320), Y(82), 0.35, INK, ly="rebar")
+    s.line(X(-151), Y(d.top), X(320), Y(d.top), 0.35, INK, ly="rebar")
     # 虚示 N7 的实际外缘和端筋的平切面。
-    for dep in (66.2, 97.8):
-        s.line(X(-146), Y(dep), X(14), Y(dep), 0.13, FINE, (1, 0.5), "hidden")
-    for xx, rr in [(-125.7, 17.9), (-92, 15.8)]:
+    for dep in (70.2, 101.8):
+        s.line(X(-151), Y(dep), X(14), Y(dep), 0.13, FINE, (1, 0.5), "hidden")
+    for xx, rr in [(-111.1, 17.9), (-79, 14.2)]:
         s.poly(
-            [(X(xx - rr), Y(140)), (X(xx - rr), Y(97.8)), (X(xx + rr), Y(97.8)), (X(xx + rr), Y(140))],
+            [
+                (X(xx - rr), Y(140)),
+                (X(xx - rr), Y(d.endtop)),
+                (X(xx + rr), Y(d.endtop)),
+                (X(xx + rr), Y(140)),
+            ],
             0.13,
             SUB,
-            "rebar",
+            "hidden",
         )
     for i, r in enumerate([d.r1, d.r2], 1):
         x0 = X(d.xc - r)
@@ -797,16 +857,16 @@ def detail_end(s):
             INK,
             "rebar",
         )
-    s.cad_dy(145, Y(82), 36.5, 41, scale=5)
-    s.cad_dy(Y(1448), 236, 145, 141, scale=5, side=-1)
+    s.cad_dy(145, Y(d.top), 36.5, 41, scale=5)
+    s.cad_dy(Y(d.Y[0]), 236, 145, 141, scale=5, dec=1, side=-1)
     s.cad_dx(X(-180), x, 243, 236, scale=5)
-    s.cad_dx(X(-125.7), x, 178.5, 173.5, scale=5, dec=1)
-    s.cad_dx(X(-92), x, 186, 183, scale=5)
-    s.lead((X(150), Y(82)), (116, 155), 136, "N7  Φ28", col=INK)
-    s.lead((X(-92), Y(97.8)), (85, 172), 132, "齐顶 y=97.8，端头绑牢", col=INK)
-    s.lead((X(-91), Y(1340)), (85, 202), 122, "N2   R84", col=INK)
-    s.lead((X(-119.15), Y(1369)), (85, 211), 122, "N1   R117.7", col=INK)
-    s.lead((X(-8), Y(1448)), (88, 232.5), 132, "水平段切点 u=-8", col=INK)
+    s.cad_dx(X(-111.1), x, 178.5, 173.5, scale=5, dec=1)
+    s.cad_dx(X(-79), x, 186, 183, scale=5)
+    s.lead((X(150), Y(d.top)), (116, 155), 136, "N7  Φ28", col=INK)
+    s.lead((X(-79), Y(d.endtop)), (85, 172), 132, "齐顶 y=101.8，端头绑牢", col=INK)
+    s.lead((X(d.xc - d.r2), Y(1325)), (85, 202), 122, "N2   R77.5", col=INK)
+    s.lead((X(d.xc - 0.8 * d.r1), Y(d.yc + 0.6 * d.r1)), (85, 211), 122, "N1   R109.6", col=INK)
+    s.lead((X(d.xc), Y(d.Y[0])), (88, 232.5), 132, "水平段切点 u=-1.5", col=INK)
     s.text(115, 241.8, "向跨中  u", 2.5, col=INK)
     s.line(90, 241.8, 104, 241.8, 0.13, INK, ly="axis")
     s.arrow(104, 241.8, 0, 2, INK)
@@ -832,7 +892,11 @@ def detail_tables(s):
             [v["id"], int(v["R"])]
             + [num(v[k]) for k in ("U", "C", "B", "Ta", "Tb", "T")]
             + [
-                ("|z|=270～750" if i == 0 else f"u={v['anchor']:.2f}～{v['U'] - v['cut']:.2f}"),
+                (
+                    "|z|=276.25～756.25"
+                    if i == 0
+                    else f"u={v['anchor']:.2f}～{v['U'] - v['cut']:.2f}"
+                ),
                 num(v["midL"]),
             ]
         )
@@ -850,7 +914,7 @@ def detail_tables(s):
     weld = [["相邻钢筋", "下弯直段 u", "上弯直段", "长度 下 / 上"]]
     for r in d.bends:
         t = r["T"]
-        l = 140 if r["i"] == 3 else 160
+        l = 125 if r["i"] == 3 else 160
         a = r["U"] - r["cut"]
         weld.append(
             [
@@ -862,17 +926,29 @@ def detail_tables(s):
         )
     grid(s, 153, 196, [23, 33, 33, 23], [6.3] * 5, weld, font=2.37)
     s.text(153, 231.1, "下弯贴相邻下排，上弯 N4～N6 贴 N7。两端对称。", 2.41, "l", INK)
-    s.text(153, 237.1, "短缝中心 u 首点自下而上 487.5、1737.5、3112.5、4112.5、4862.5。", 2.41, "l", INK)
     s.text(
-        153, 243.1, "各排按 875 至半跨，每面 2.5d。先焊后装箍，详见计算书及 3D-WELD。", 2.41, "l", INK
+        153,
+        237.1,
+        "短缝中心 u 首点自下而上 487.5、1737.5、3112.5、4112.5、4862.5。",
+        2.41,
+        "l",
+        INK,
+    )
+    s.text(
+        153,
+        243.1,
+        "各排按 875 至半跨，每面 2.5d。先焊后装箍，详见计算书及 3D-WELD。",
+        2.41,
+        "l",
+        INK,
     )
     s.view_title(338, 189, "骨架与翼板放样表")
     rows = [
         ["编号", "沿梁或断面位置", "定位尺寸 / mm"],
-        ["N1～N6", "自底向上轴距梁底", "52 / 85.70 / 114.05 / 144.50 / 180.30 / 216.10"],
-        ["N7、N4～N6", "架立筋、上直段", "|z|=39     y=82 / 115.7"],
-        ["N8", "半跨定位，u 起于 -150", "50 + 30×80 + 60×125，至 u=9800"],
-        ["N9、N10", "腹板两侧，每侧计", "7Φ6@200 通长，端区另插 6Φ8@200"],
+        ["N1～N6", "自底向上轴距梁底", "53.50 / 85.60 / 112.35 / 142.80 / 178.60 / 214.40"],
+        ["N7、N4～N6", "架立筋、上直段", "|z|=39.25     y=86 / 119.7"],
+        ["N8", "半跨定位，u 起于 -149", "105 + 2×95 + 74 + 26×80 + 60×125"],
+        ["N9、N10", "腹板两侧，每侧计", "9Φ6@130 通长，每端另插 9Φ6@130"],
         ["N11、N12", "从顶面向下 y", "横筋 46.60，纵筋 58.20"],
         ["N12", "每侧 |z| 由内向外", "100 / 290 / 430 / 560 / 700 / 850 / 920"],
         ["N13", "每个支座 1 根", "u = -25.1 / 19625.1，y = 41，|z| ≤ 765"],
@@ -896,11 +972,11 @@ def detail(path, ly):
     for i, txt in enumerate(
         [
             "1.  尺寸均为毫米，详 S-01。左支点 u=0，左端面 u=-180，右端取 19600-u。",
-            "2.  两片骨架均在 |z|=39。N3 转入翼板后与 N13 贴焊，焊缝均在直段。",
+            "2.  y 自顶向下，z 自腹板中心横量。两片骨架 |z|=39.25。N3 转向两翼与 N13 贴焊。",
             "3.  整根定尺。先试拼和焊接检验，自下而上双面分层对称跳焊，再装箍绑扎。",
-            "4.  箍肢投影与短焊缝重合处 u=460、1340、1740、2220，应逐处实测。",
-            "5.  右表以接触线为中心，按焊长检查外包范围。所列尺寸仅供几何试拼。",
-            "6.  与 N8 最小名义净隙 0.50，须结合实测带肋外径、变形与焊缝外形复核。",
+            "4.  N1、N2 端肢各在 y=340、740、1140 贴焊，轴位 u=-93.2，双面各 80。",
+            "5.  u=460、1340、1740、2220 处短焊缝与箍肢重叠。右表按接触线居中，供试拼。",
+            "6.  接触线外包与 N8 最近 0.75。实测焊缝、肋高及轴位，平行净距目标 ≥20.3。",
         ]
     ):
         s.text(40, 255 + 5.55 * i, txt, 2.5, "l", INK, limit=150)
@@ -910,11 +986,12 @@ def detail(path, ly):
         194,
         261.5,
         [27, 27, 23, 31],
-        [5.5] * 4,
+        [4.6] * 5,
         [
             ["部位", "横断尺寸", "接触线数", "最近钢筋及净隙"],
-            ["纵向短缝", "36×28 (z,y)", "168", "N8     0.50"],
-            ["纵向长缝", "36×28 (z,y)", "28", "N8     0.50"],
+            ["端肢短缝", "36×28 (z,u)", "12", "N9     8.75"],
+            ["纵向短缝", "36×28 (z,y)", "168", "N8     0.75"],
+            ["纵向长缝", "36×28 (z,y)", "28", "N8     0.75"],
             ["N3 / N13", "22×28 (u,y)", "4", "N12     5.85"],
         ],
         font=2.5,
@@ -972,30 +1049,39 @@ def model(doc, a):
         "钢筋混凝土简支 T 梁    " + "第 2 组原题" + "    " + str(p["grade"]) + "    1:1    单位 mm",
         113,
     )
-    text_(9800, 2970, "S-01 主梁配筋图与 S-02 放样详图均在布局内     轴线三维模型位于本立面上方", 77)
+    text_(
+        9800, 2970, "S-01 主梁配筋图与 S-02 放样详图均在布局内     轴线三维模型位于本立面上方", 77
+    )
     m.add_lwpolyline(
-        [(-180, 0), (19780, 0), (19780, 1500), (-180, 1500)], close=True, dxfattribs=attr("conc", 0.35)
+        [(-180, 0), (19780, 0), (19780, 1500), (-180, 1500)],
+        close=True,
+        dxfattribs=attr("conc", 0.35),
     )
     line_(-180, 1500 - p["edge"], 19780, 1500 - p["edge"])
     line_(-180, 1340, 19780, 1340, "hidden", 0.16)
     for pos in (0, 4900, 9800, 14700, 19600):
         line_(pos, -320, pos, 1750, "axis", 0.15)
     for y in d.side_y:
-        line_(-150, d.h - y, 19750, d.h - y, "mesh", 0.16)
+        line_(-153, d.h - y, 19753, d.h - y, "mesh", 0.16)
     for ht in d.extra_y:
-        line_(-150, d.h - ht, d.endshort, d.h - ht, "mesh", 0.16)
-        line_(19600 - d.endshort, d.h - ht, 19750, d.h - ht, "mesh", 0.16)
+        line_(-153, d.h - ht, d.endshort, d.h - ht, "mesh", 0.16)
+        line_(19600 - d.endshort, d.h - ht, 19753, d.h - ht, "mesh", 0.16)
     for u in d.ties:
-        line_(u, 29.5, u, 1440.5, "stirrup", 0.16)
+        line_(u, 30.75, u, 1436.75, "stirrup", 0.16)
     for u in d.wing_x:
         m.add_circle((u, 1500 - d.ytie), d.OD[12] / 2, dxfattribs=attr("mesh", 0.17))
     for i in range(1, 8):
         axial(ModelCurve(1500), i, 0, 0, 1, wt=0.48, whole=True)
     dimx(-180, 1500, 19780, 2310)
     dimx(0, 1500, 19600, 2020)
-    for l, r in [(-150, -100), (-100, 2300), (2300, 17300), (17300, 19700), (19700, 19750)]:
-        if r - l > 100:
-            dimx(l, 0, r, -350, value=("30×80=2400" if r - l == 2400 else "120×125=15000"))
+    for l, r, label in [
+        (-180, 220, "31+105+2×95+74=400"),
+        (220, 2300, "26×80=2080"),
+        (2300, 17300, "120×125=15000"),
+        (17300, 19380, "26×80=2080"),
+        (19380, 19780, "400"),
+    ]:
+        dimx(l, 0, r, -350 if r - l > 400 else -570, value=label)
     # 同区绘轴线加工大样，每根主筋为具有圆弧凸度的可编辑 LWPOLYLINE。
     for i in range(1, 8):
         y = -960 - (i - 1) * 2000
@@ -1007,7 +1093,11 @@ def model(doc, a):
             f"2N{i}   Φ{r['d']}    L={r['length']:.2f}",
             81,
         )
-    for x, u, st in [(22400, 0, "1-1 支座"), (25400, 4900, "2-2 四分点"), (28400, 9800, "3-3 跨中")]:
+    for x, u, st in [
+        (22400, 0, "1-1 支座"),
+        (25400, 4900, "2-2 四分点"),
+        (28400, 9800, "3-3 跨中"),
+    ]:
         m.add_lwpolyline(
             [(w, -v) for w, v in tpoints(x, -1500, 1, p["edge"])],
             close=True,
@@ -1016,18 +1106,24 @@ def model(doc, a):
         for si in [-1, 1]:
             for i in list(range(d.layers(u))) + [6]:
                 m.add_circle(
-                    (x + 39 * si, d.h - (d.Y[i] if i < 6 else d.top)),
+                    (x + d.z * si, d.h - (d.Y[i] if i < 6 else d.top)),
                     d.OD[(d.D + [28])[i]] / 2,
                     dxfattribs=attr("rebar", 0.35),
                 )
             for y in d.side_y + (d.extra_y if u == 0 else []):
-                dia = 6 if y in d.side_y else 8
-                m.add_circle((x + d.zs(dia) * si, 1500 - y), d.OD[dia] / 2, dxfattribs=attr("mesh", 0.2))
+                dia = 6
+                m.add_circle(
+                    (x + d.zs(dia) * si, 1500 - y), d.OD[dia] / 2, dxfattribs=attr("mesh", 0.2)
+                )
             for z in a["det"]["zs"]:
-                m.add_circle((x + si * z, 1500 - d.ydeck), d.OD[8] / 2, dxfattribs=attr("mesh", 0.2))
+                m.add_circle(
+                    (x + si * z, 1500 - d.ydeck), d.OD[8] / 2, dxfattribs=attr("mesh", 0.2)
+                )
             if u == 0:
-                line_(x + si * 270, 1459, x + si * 750, 1459, "slant", 0.55)
-        m.add_lwpolyline([(x + z, d.h - y) for _, y, z in hoop(u, 2)], dxfattribs=attr("stirrup", 0.3))
+                line_(x + si * 276.25, 1459, x + si * 756.25, 1459, "slant", 0.55)
+        m.add_lwpolyline(
+            [(x + z, d.h - y) for _, y, z in hoop(u, 2)], dxfattribs=attr("stirrup", 0.3)
+        )
         line_(x - 1020, 1500 - d.ytie, x + 1020, 1500 - d.ytie, "mesh", 0.28)
         text_(x, -310, st, 82)
         dimx(x - 1050, 1500, x + 1050, 1770)
@@ -1035,7 +1131,9 @@ def model(doc, a):
     doc.appids.add("TBEAM")
     for no in range(1, 14):
         doc.layers.add(
-            f"3D-N{no:02d}", color=[1, 2, 4, 6, 3, 5, 140, 8, 73, 80, 34, 42, 11][no - 1], lineweight=25
+            f"3D-N{no:02d}",
+            color=[1, 2, 4, 6, 3, 5, 140, 8, 73, 80, 34, 42, 11][no - 1],
+            lineweight=25,
         )
     doc.layers.add("3D-FORM", color=9, lineweight=15)
     doc.layers.add("3D-WELD", color=30, lineweight=50)
@@ -1048,11 +1146,14 @@ def model(doc, a):
         axis = m.add_line(
             (x, 5600, d.h), (x, 5600, d.h - access["depth"]), dxfattribs={"layer": "3D-PROBE"}
         )
-        axis.set_xdata("TBEAM", [(1070, index), (1040, access["diameter"]), (1040, access["allowance"])])
+        axis.set_xdata(
+            "TBEAM", [(1070, index), (1040, access["diameter"]), (1040, access["allowance"])]
+        )
     for kind, pair, a0, b0 in d.seam_paths():
         seam = m.add_line(a0, b0, dxfattribs={"layer": "3D-WELD"})
         seam.set_xdata(
-            "TBEAM", [(1000, kind), (1000, pair), (1040, 2.0), *((1040, v) for v in d.weld_pad(pair))]
+            "TBEAM",
+            [(1000, kind), (1000, pair), (1040, 2.0), *((1040, v) for v in d.weld_pad(pair, kind))],
         )
     for i, key, od, pts in paths(2.5, True):
         entity = m.add_polyline3d(
@@ -1069,10 +1170,14 @@ def model(doc, a):
         )
     shape = tpoints(5600, -1500, 1, p["edge"])
     for x in [-180, 19780]:
-        m.add_polyline3d([(x, z, -v) for z, v in shape], close=True, dxfattribs={"layer": "3D-FORM"})
+        m.add_polyline3d(
+            [(x, z, -v) for z, v in shape], close=True, dxfattribs={"layer": "3D-FORM"}
+        )
     for z, v in shape:
         m.add_line((-180, z, -v), (19780, z, -v), dxfattribs={"layer": "3D-FORM"})
-    text_(9800, 7280, "三维放样    X=u，Y=5600+z，Z=1500-y    分层 3D-N01 至 3D-N13    可逐根选择", 92)
+    text_(
+        9800, 7280, "三维放样    X=u，Y=5600+z，Z=1500-y    分层 3D-N01 至 3D-N13    可逐根选择", 92
+    )
     text_(9800, 6950, "3D-WELD 标明双面焊接触线，R 段按 2.5° 离散，精确下料见 S-01、S-02", 70)
     m.dxf_layout.dxf.extmin = (-620, -14100, 0)
     m.dxf_layout.dxf.extmax = (30000, 7700, 1500)

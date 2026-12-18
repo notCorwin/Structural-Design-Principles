@@ -46,6 +46,7 @@ def build(out, archive=None):
     for template, filename in DOCUMENTS.items():
         run(src, "typst", "compile", *options, template, str(out / filename))
     (out / GUIDE).write_text(guide(data, out / BOOK), encoding="utf-8")
+    run(src, sys.executable, "-m", "unittest", "-q", "test_auto")
     run(src, sys.executable, "verify.py")
     if archive:
         archive.parent.mkdir(parents=True, exist_ok=True)

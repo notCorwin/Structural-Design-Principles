@@ -105,7 +105,7 @@
       else if level == 2 {sans(title,sz:10pt,b:true)}
       else {text(size:9.8pt,fill:if level == 3 {ink} else {gray},title)}
     if i > 0 and level == 1 {v(2.5mm)}
-    link(target,block(width:100%,above:0pt,below:0pt,height:if level == 1 {7.6mm} else {6.45mm})[
+    link(target,block(width:100%,above:0pt,below:0pt,height:if level == 1 {7.1mm} else {6.1mm})[
       #align(left+horizon)[
         #h((level - 1) * 3mm)#styled
         #box(width:1fr)[#line(length:100%,stroke:(paint:rule,thickness:.65pt,dash:"dotted"))]

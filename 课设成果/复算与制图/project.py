@@ -42,6 +42,8 @@ def assignment(folder=ROOT.parent.parent):
         "学号",
         "所属学院",
         "所属班级",
+        "授课教师",
+        "授课学院",
         "参数序号",
         "结构重要性等级",
         "砼等级",
@@ -76,6 +78,8 @@ def assignment(folder=ROOT.parent.parent):
     if not org:
         raise ValueError(f"无法从 {slides.name} 读取学校和学院名称")
     meta["school"], meta["department"] = org.group(1), org.group(2)
+    if (meta["指导老师"], meta["department"]) != (person["授课教师"], person["授课学院"]):
+        raise ValueError("授课教师或授课学院与课件不一致，请核对")
 
     def rows(header, expected):
         start = text.index("| " + header)
@@ -166,6 +170,7 @@ def select(source):
         "className": p["所属班级"],
         "school": meta["school"],
         "department": p["所属学院"],
+        "teaching": p["授课学院"],
         "course": meta["course"],
         "subject": meta["course"].split("课程设计")[0],
         "title": meta["title"],
@@ -178,7 +183,7 @@ def select(source):
 def signature(data, folder):
     """核对原始输入、演算程序与全量结果，避免手改一处后仍能直接出图。"""
     digest = hashlib.sha256()
-    for name in ("project.py", "design.py", "beam.py", "spatial.py", "inclined.py"):
+    for name in ("project.py", "design.py", "beam.py", "spatial.py", "inclined.py", "detailing.py"):
         digest.update((folder / name).read_text(encoding="utf-8").encode())
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     digest.update(payload.encode())
@@ -231,6 +236,7 @@ SOURCES = (
     "beam.py",
     "spatial.py",
     "inclined.py",
+    "detailing.py",
     "drawing.py",
     "handplot.py",
     "分步画法.html.in",
@@ -238,6 +244,7 @@ SOURCES = (
     "figures.py",
     "guide.py",
     "verify.py",
+    "papercheck.py",
     "rebuild.py",
     "test_auto.py",
     "requirements.txt",
@@ -256,6 +263,7 @@ FIGURES = [
     "11-stress",
     "12-clearance",
     "13-wing",
+    "14-end",
 ]
 
 

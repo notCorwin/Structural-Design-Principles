@@ -258,7 +258,10 @@ def flexure(p):
         "widths": widths,
         "tol": bisect(
             lambda up: (
-                max(crack(p, j + 2, min(H, w["u"] + 20), shift=up)["w"] for j, w in enumerate(widths))
+                max(
+                    crack(p, j + 2, min(H, w["u"] + 20), shift=up)["w"]
+                    for j, w in enumerate(widths)
+                )
                 - 0.2
             ),
             0,
@@ -362,6 +365,12 @@ def shear(p, flex):
     points = [(h / 2, "h/2"), (split, "变箍")] + [
         (v[tag], v["id"] + "·" + tag) for v in bends for tag in ("B", "T")
     ]
+    changes = [
+        v
+        for u, v, w in zip(d.one_ties, d.one_ties[1:], d.one_ties[2:])
+        if 0 < v < split and abs((v - u) - (w - v)) > 1e-8
+    ]
+    points.extend((x, "变箍" + str(x)) for x in changes)
     for s, title in sorted(points):
         trace = projection(p, sec, s)
         r = trace[-1]
@@ -375,7 +384,13 @@ def shear(p, flex):
                 # 此时 t>u>Ta，只可能在斜直段、下弧或下部水平段。
                 sn = min(1 / sqrt(2), max(0.0, (v["T"] - r["t"]) / v["R"]))
                 hits.append(
-                    {"id": v["id"], "u": u, "A": As[v["i"] - 1], "sn": sn, "angle": degrees(asin(sn))}
+                    {
+                        "id": v["id"],
+                        "u": u,
+                        "A": As[v["i"] - 1],
+                        "sn": sn,
+                        "angle": degrees(asin(sn)),
+                    }
                 )
         sbarea = sum(row["A"] for row in hits)
         vsb = 0.75e-3 * fs * sum(row["A"] * row["sn"] for row in hits)
@@ -396,7 +411,48 @@ def shear(p, flex):
                 **r,
             )
         )
+    # 等效均布荷载下 M、V 来自同一自由体。分段穷举所有二次根及达到 m=3 的限幅根。
+    # 每个候选必须落在产生它的钢筋区段内，并满足原式。只计混凝土与箍筋。
+    paired = []
+    for row in checks:
+        start = row["s"]
+        linear = 0.4 * H + start
+        disc = linear**2 - 2.8 * start * H
+        roots = [(linear + sign * sqrt(disc)) / 1.4 for sign in [-1, 1]] if disc >= 0 else []
+        possible = roots + [start + 1.8 * section["h0"] for section in sec]
+        cases = []
+        for t in sorted(set(possible)):
+            if not start < t < H:
+                continue
+            height = sec[layers(t) - 2]["h0"]
+            moment = p["Md"] * factor(t)
+            force = 2000 * p["Md"] / H * (1 - t / H)
+            m = moment * 1000 / (force * height)
+            residual = t - start - 0.6 * min(m, 3) * height
+            if abs(residual) > 1e-6:
+                continue
+            spacing = sv1 if t <= split else sv2
+            resistance = vcs(height, row["P"], spacing)
+            cases.append(
+                dict(
+                    name=row["name"],
+                    s=start,
+                    c=t - start,
+                    t=t,
+                    h0=height,
+                    m=m,
+                    M=moment,
+                    V=force,
+                    res=residual,
+                    sv=spacing,
+                    cap=resistance,
+                    margin=resistance - force,
+                )
+            )
+        require(cases, f"同工况投影无解，起点 {start}")
+        paired.extend(cases)
     return {
+        "paired": paired,
         "cap": cap,
         "lim": lim,
         "ulim": pos(lim),
@@ -558,7 +614,15 @@ def deflection(p):
                 for j in range(n + 1):
                     u = x1 + step * j
                     M = p["Ms"] * factor(u)
-                    val = (1 if j in (0, n) else 4 if j % 2 else 2) * step / 3 * M * 1e6 * u * p["eta"]
+                    val = (
+                        (1 if j in (0, n) else 4 if j % 2 else 2)
+                        * step
+                        / 3
+                        * M
+                        * 1e6
+                        * u
+                        * p["eta"]
+                    )
                     inc += val / rigidity(t, M)
                     bound += val / t["Bcr"]
             f += inc
@@ -612,7 +676,9 @@ def strip_count(points, start, end):
     require(start <= last and points == sorted(set(points)), "米带宽度、钢筋重复或排序不符")
     counts = [bisect_left(points, start + 1000) - bisect_left(points, start)]
     counts += [
-        bisect_right(points, x + 1000) - bisect_right(points, x) for x in points if start <= x < last
+        bisect_right(points, x + 1000) - bisect_right(points, x)
+        for x in points
+        if start <= x < last
     ]
     return min(counts)
 
@@ -704,7 +770,13 @@ def node(p, f, s):
         ("上斜面", ccc, w2, strut),
     ]:
         interfaces.append(
-            {"name": lab, "limit": limit, "width": wt, "force": value, "stress": value * 1000 / (b * wt)}
+            {
+                "name": lab,
+                "limit": limit,
+                "width": wt,
+                "force": value,
+                "stress": value * 1000 / (b * wt),
+            }
         )
     return {
         "R": react,
@@ -725,7 +797,7 @@ def node(p, f, s):
         "Sc": stress(emax) * min(w1, w2) * b / 1000,
         "Rt": at * fs / 1000,
         "interfaces": interfaces,
-        "pV": 100 * av / (b * sv1),
+        "pV": 100 * av / (b * max(d.sv0, sv1)),
         "pH": 100 * d.common()["denseArea"] / (b * h),
         "n3Force": s["shares"][0]["Vs"] / (0.75 * sqrt(2)),
         "n3R": s["shares"][0]["Vs"] * 1000 / (0.75 * sqrt(2) * bends[0]["R"] * D[2]),
@@ -784,7 +856,9 @@ def design():
         ("overlap", "理论搭叠"),
         ("overlapLine", "斜直线投影搭叠"),
     ]:
-        at_least(name, min((r[key] for r in f["tests"][:-1] if r.get(key) is not None), default=0.0), 0)
+        at_least(
+            name, min((r[key] for r in f["tests"][:-1] if r.get(key) is not None), default=0.0), 0
+        )
     at_least("锚固投影余量", min(r["horiz"] - r["la"] for r in f["tests"][:-1]), 0)
     at_least("主筋上直段余量", min(r["tail"] - max(20 * r["d"], 200) for r in bends), 0)
     at_least("中间弯内径余量", min(2 * r["R"] - 21 * r["d"] for r in bends), 0)
@@ -802,6 +876,8 @@ def design():
     at_least("分区不计弯筋抗剪余量", s["strong"], 0, "kN")
     at_least("斜截面抗剪余量", min(row["margin"] for row in s["checks"]), 0, "kN")
     at_most("投影方程残差", max(abs(row["res"]) for row in s["checks"]), 1e-6)
+    at_least("均布同工况投影不计弯筋最小余量", min(x["margin"] for x in s["paired"]), 0, "kN")
+    at_most("均布同工况投影方程残差", max(abs(x["res"]) for x in s["paired"]), 1e-6)
     at_least("加密长度", split, h)
     at_most("加密间距", sv1, 100)
     at_least("箍筋直径", dt, max(8, max(D) / 4))
@@ -814,9 +890,11 @@ def design():
         min(t["c"] - r["d"] for t, r in zip(spatial["covers"], d.schedule()["rows"])),
         0,
     )
-    # 弦长离散时两同心圆弦的最小距离比半径差略小；解析差恰为 (35.8+31.6)/2。
+    # 弦长离散时两同心圆弦的最小距离比半径差略小；解析差恰为 (35.8+28.4)/2。
     at_least("同心端弯轴线半径差", d.r1 - d.r2, (OD[D[0]] + OD[D[1]]) / 2)
-    at_least("其余编号配对最小净余", min(x[0] for k, x in spatial["pairs"].items() if k != "N1-N2"), 0)
+    at_least(
+        "其余编号配对最小净余", min(x[0] for k, x in spatial["pairs"].items() if k != "N1-N2"), 0
+    )
     at_least("首排上弯与箍肢公法线净距", spatial["upper"]["gap"], 0)
     at_least("同片相邻层侧缝沿梁错开量", d.seam_layout()["gap"], 0)
     gauge = spatial["weld"]
@@ -860,8 +938,13 @@ def design():
     at_least("梁端受力模型最小夹角", local["angle"], 25, "°")
     at_least("梁端受拉弦杆", local["Rt"], local["T"], "kN")
     at_least("梁端斜压杆", local["Sc"], local["C"], "kN")
-    at_least("梁端界面最小余量", min(r["limit"] - r["stress"] for r in local["interfaces"]), 0, "MPa")
+    at_least(
+        "梁端界面最小余量", min(r["limit"] - r["stress"] for r in local["interfaces"]), 0, "MPa"
+    )
     at_least("两向端区表面网", min(local["pV"], local["pH"]), 0.3, "%")
+    import detailing
+
+    detailing.checks(spatial, at_least, at_most)
     for check in checks:
         require(check["ok"], f"原题验算超限 {check}")
     return {

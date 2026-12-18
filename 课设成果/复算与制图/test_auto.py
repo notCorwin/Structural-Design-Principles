@@ -29,6 +29,19 @@ class NumericalTests(unittest.TestCase):
         with redirect_stdout(StringIO()):
             verify.numbers(self.data)
 
+    def test_unreported_mix_change(self):
+        for name, value in (
+            ("water", 151),
+            ("D", 16),
+            ("slag_mass", 95),
+            ("sulphate", 4.1),
+        ):
+            with self.subTest(name=name):
+                data = deepcopy(self.data)
+                data["g"]["mix"][name] = value
+                with self.assertRaises(ValueError), redirect_stdout(StringIO()):
+                    verify.numbers(data)
+
     def test_curve_template(self):
         """旋转可改变曲线板方向，缩印、漏点或局部错位均应被检出。"""
 
@@ -42,7 +55,9 @@ class NumericalTests(unittest.TestCase):
             for i in range(4 * (b - a) + 1):
                 u = i / 4
                 v = h(a + u) - h(a)
-                points.append((5 + (u * dx + v * dy) / length, 9 + (v * dx - u * dy) / length))
+                points.append(
+                    (5 + (u * dx + v * dy) / length, 9 + (v * dx - u * dy) / length)
+                )
             restored = verify.check_curve(points, a, b)
             self.assertAlmostEqual(restored[196][0], 196)
             self.assertAlmostEqual(restored[196][1], h(196))
@@ -69,7 +84,9 @@ class NumericalTests(unittest.TestCase):
             for key, attr in [("points", "h"), ("levels", "cross"), ("bends", "T")]:
                 bad = json.loads(raw)
                 bad[key][0][attr] += 0.1
-                (folder / pr.STEPS).write_text(html.replace(raw, json.dumps(bad)), encoding="utf-8")
+                (folder / pr.STEPS).write_text(
+                    html.replace(raw, json.dumps(bad)), encoding="utf-8"
+                )
                 with self.subTest(key=key), self.assertRaises(ValueError):
                     verify.check_steps(folder, self.data)
 
@@ -131,7 +148,8 @@ class NumericalTests(unittest.TestCase):
         mutations = [
             ("A", "p", "Md"),
             ("A", "s", "checks", 0, "vsb"),
-            ("A", "s", "checks", 0, "hits", 0, "u"),
+            ("A", "s", "checks", 2, "hits", 0, "u"),
+            ("A", "s", "paired", 0, "V"),
             ("A", "s", "checks", 0, "trace", 0, "res"),
             ("A", "j", "samples", 1, "n"),
             ("A", "j", "samples", 2, "mr"),
@@ -179,6 +197,12 @@ class NumericalTests(unittest.TestCase):
             ("A", "spatial", "weld", "mutual"),
             ("A", "spatial", "upper", "u"),
             ("A", "spatial", "upper", "gap"),
+            ("A", "spatial", "parallel", "gap"),
+            ("A", "spatial", "parallel", "rows", 0, "gap"),
+            ("A", "spatial", "parallel", "contacts", "N1/N2·y"),
+            ("A", "spatial", "limits", "maxSize"),
+            ("g", "seams", "endCenters", 1),
+            ("g", "sv1"),
         ]
         for path in mutations:
             with self.subTest(path=path):
@@ -192,14 +216,26 @@ class NumericalTests(unittest.TestCase):
                     verify.numbers(data)
 
     def test_design_inputs(self):
-        for key, value in [("gamma", 1.1), ("grade", "C30"), ("edge", 81), ("name", "三级")]:
+        for key, value in [
+            ("gamma", 1.1),
+            ("grade", "C30"),
+            ("edge", 81),
+            ("name", "三级"),
+        ]:
             copy = deepcopy(self.data)
             copy["A"]["p"][key] = value
             with self.subTest(key=key), self.assertRaises(ValueError):
                 verify.numbers(copy)
 
     def test_checklist_integrity(self):
-        for change in ("drop", "duplicate", "fraction", "equality", "direction", "unit"):
+        for change in (
+            "drop",
+            "duplicate",
+            "fraction",
+            "equality",
+            "direction",
+            "unit",
+        ):
             with self.subTest(change=change):
                 data = deepcopy(self.data)
                 rows = data["A"]["checks"]
@@ -224,7 +260,7 @@ class NumericalTests(unittest.TestCase):
         a = self.data["A"]
         j = a["j"]
         self.assertEqual(j["stations"][0]["proj"], 0.0)
-        self.assertAlmostEqual(j["straight3"], 779.841057, 5)
+        self.assertAlmostEqual(j["straight3"], 775.336902, 5)
         for r in j["samples"][:-1]:
             self.assertAlmostEqual(r["mr"], r["trueMr"])
         r = j["samples"][-1]
@@ -246,7 +282,7 @@ class NumericalTests(unittest.TestCase):
         self.assertEqual(beam.strip_count(x, -180, 19780), 9)
         with patch.object(beam.d, "wing_x", [u for u in x if u != 100]):
             det = beam.details(beam.loads())
-        self.assertEqual(det["cross"], 300)
+        self.assertEqual(det["cross"], 296)
         self.assertEqual(det["deck"]["count"], 8)
         with patch.object(beam.d, "u13", -62):
             det = beam.details(beam.loads())
@@ -254,13 +290,13 @@ class NumericalTests(unittest.TestCase):
 
     def test_probe_does_not_pass_through_new_bar(self):
         probe = spatial.probe_access()
-        self.assertEqual(probe["axes"][:4], [-56, 31, 121, 180])
-        self.assertEqual(probe["axes"][-1], 19656)
-        self.assertEqual(probe["axes"][104:106], [9750, 9860])
-        self.assertAlmostEqual(probe["clear"], 3.05)
-        with patch.object(beam.d, "wing_x", sorted([*beam.d.wing_x, 121])):
+        self.assertEqual(probe["axes"][:4], [-109, -64, 17, 124])
+        self.assertEqual(probe["axes"][-1], 19709)
+        self.assertEqual(probe["axes"][105:107], [9750, 9859])
+        self.assertAlmostEqual(probe["clear"], 4.05)
+        with patch.object(beam.d, "wing_x", sorted([*beam.d.wing_x, 124])):
             other = spatial.probe_access()
-            self.assertNotIn(121, other["axes"])
+            self.assertNotIn(124, other["axes"])
             self.assertLess(len(other["axes"]), len(probe["axes"]))
         with patch.object(beam.d, "z", 30), self.assertRaises(ValueError):
             spatial.probe_access()
@@ -275,16 +311,17 @@ class NumericalTests(unittest.TestCase):
         self.assertIsNone(beam.meet(2855, 2854.4665))
         self.assertEqual(beam.meet(2854.4665, 2854.4665), 9800)
         for row in self.data["A"]["s"]["checks"]:
-            self.assertAlmostEqual(row["C"], 1.8 * row["h0"])
+            self.assertAlmostEqual(row["C"], 0.6 * min(row["m"], 3) * row["h0"])
+            self.assertEqual(row["m"] >= 3, row["s"] >= 750)
 
     def test_heel_and_change(self):
         starts = [r["s"] for r in self.data["A"]["s"]["checks"]]
-        self.assertEqual(len(starts), 10)
+        self.assertEqual(len(starts), 12)
         self.assertIn(750, starts)
         self.assertIn(2300, starts)
-        v = self.data["A"]["s"]["checks"][0]
+        v = self.data["A"]["s"]["checks"][2]
         self.assertTrue(0 < v["vsb"] < v["graphic"])
-        self.assertAlmostEqual(v["vsb"], 46.0138972, 6)
+        self.assertAlmostEqual(v["vsb"], 45.95342786, 6)
 
     def test_mirror_length(self):
         for i in range(1, 8):
@@ -292,28 +329,33 @@ class NumericalTests(unittest.TestCase):
                 pts = spatial.main(i, s, 0.5, True)
                 for (x, y, z), (X, Y, Z) in zip(pts, reversed(pts)):
                     self.assertTrue(
-                        all(isclose(a, b, abs_tol=1.0e-8) for a, b in [(x + X, 19600), (y, Y), (z, Z)])
+                        all(
+                            isclose(a, b, abs_tol=1.0e-8)
+                            for a, b in [(x + X, 19600), (y, Y), (z, Z)]
+                        )
                     )
 
     def test_alternating_hooks(self):
         from math import radians, sin, sqrt
 
-        shifted = (22.5 + (22.5 + 48) / sqrt(2)) * sin(radians(18))
+        shifted = (22.75 + (22.75 + 48) / sqrt(2)) * sin(radians(16))
         for j, u in enumerate(verify.ties, 1):
             bar = spatial.hoop(u, 2.5)
             fixed, tilt = (bar[0], bar[-1]) if j % 2 else (bar[-1], bar[0])
             self.assertAlmostEqual(fixed[0], u)
-            self.assertAlmostEqual(tilt[0], u + (1 if j <= 92 else -1) * shifted)
+            self.assertAlmostEqual(tilt[0], u + (1 if j <= 91 else -1) * shifted)
             self.assertAlmostEqual(tilt[1], fixed[1])
-        self.assertEqual(verify.ties[91], 9800)
+        self.assertEqual(verify.ties[90], 9800)
 
     def test_seam_lines(self):
         from design import seam_paths
 
         axes = list(seam_paths())
         wanted = verify.weld_axes(self.data["g"])
-        self.assertEqual(len(axes), 200)
-        for (k, s, p, q), (kind, pair, u, v) in zip(sorted(axes), sorted(wanted), strict=True):
+        self.assertEqual(len(axes), 212)
+        for (k, s, p, q), (kind, pair, u, v) in zip(
+            sorted(axes), sorted(wanted), strict=True
+        ):
             self.assertEqual((kind, pair), (k, s))
             for a, b in zip((*p, *q), (*u, *v), strict=True):
                 self.assertAlmostEqual(a, b)
@@ -347,7 +389,90 @@ class NumericalTests(unittest.TestCase):
         box = [(447.5, 527.5), (1416.1, 1444.1), (-57, -21)]
         for z, expected in ((-61.5, 0.5), (-60.5, -0.5)):
             tree = spatial.Tree([(460, 82, z), (460, 1448, z)])
-            self.assertAlmostEqual(spatial.tree_box2(tree, box, 1e6) ** 0.5 - 4, expected)
+            self.assertAlmostEqual(
+                spatial.tree_box2(tree, box, 1e6) ** 0.5 - 4, expected
+            )
+
+    def test_previous_parallel_failures(self):
+        from detailing import parallel
+
+        bars = [
+            (2, 1, 31.6, (-92, 97.8, 39), (-92, 1330.3, 39)),
+            (8, -100, 8, (-100, 1448, 61.5), (-100, 82, 61.5)),
+            (4, 1, 35.8, (2379, 1355.5, 39), (17221, 1355.5, 39)),
+            (9, 1370, 7, (-150, 1370, 69), (19750, 1370, 69)),
+        ]
+        q = parallel(bars)
+        self.assertAlmostEqual(q["gap"], hypot(8, 22.5) - 19.8)
+        self.assertAlmostEqual(q["rows"][1]["gap"], hypot(14.5, 30) - 21.4)
+        self.assertLess(q["gap"], 20)
+
+    def test_diagonal_and_zero_clearance(self):
+        from detailing import parallel
+
+        bars = [
+            (3, 1, 25.1, (0, 0, 0), (1, 1, 0)),
+            (5, 2, 35.8, (1, 1, 30.45), (0, 0, 30.45)),
+        ]
+        self.assertAlmostEqual(parallel(bars)["gap"], 0)
+        # 非贴焊相切不能白名单放过。仅端点对接亦不算共长。
+        bars[1] = (5, 2, 35.8, (2, 2, 30.45), (1, 1, 30.45))
+        with self.assertRaises(ValueError):
+            parallel(bars)
+
+    def test_end_probe_obstructed_by_transverse_bar(self):
+        with patch.object(beam.d, "wing_x", sorted([*beam.d.wing_x, -109])):
+            self.assertGreater(spatial.probe_access()["end"][0], 100)
+
+    def test_paper_gap(self):
+        from papercheck import assess
+
+        # 同向、反向、斜线、共线、无轴向共同投影。
+        p = (1, 0.35, (0, 0), (4, 0))
+        for q, gap in [
+            ((2, 0.13, (5, 0.95), (2, 0.95)), 0.71),
+            ((3, 0.35, (4, 1.04), (0, 1.04)), 0.69),
+        ]:
+            _, count, value, errors = assess([p, q])
+            self.assertEqual(count, 1)
+            self.assertAlmostEqual(gap, value)
+            self.assertEqual(bool(errors), gap < 0.7)
+        self.assertEqual(assess([p, p, (3, 0.35, (4, 0.1), (9, 0.1))])[1], 0)
+        self.assertEqual(
+            len(assess([(0, 0.35, (0, 0), (10, 10)), (1, 0.35, (9, 10), (-1, 0))])[-1]),
+            1,
+        )
+
+    def test_end_contacts_do_not_bypass_checks(self):
+        from detailing import parallel
+
+        bars = [
+            (1, 1, 35.8, (0, 0, 0), (0, 210, 0)),
+            (2, 1, 28.4, (32.1, 0, 0), (32.1, 210, 0)),
+            (8, 5, 8, (70, 210, 0), (70, 0, 0)),
+        ]
+        q = parallel(bars)
+        self.assertEqual(q["welded"], 1)
+        self.assertAlmostEqual(q["gap"], 19.7)
+        i, _, a, b, c = bars[1]
+        bars[1] = (i, -1, a, b, c)
+        self.assertAlmostEqual(parallel(bars)["gap"], 0)
+        self.assertEqual(parallel(bars)["welded"], 0)
+
+    def test_supplied_load_and_coexistent_load(self):
+        a = self.data["A"]
+        rows = a["s"]["paired"]
+        expected = sorted([146, 220, 750, 2300, *verify.B, *verify.T])
+        for r, x in zip(sorted(q["s"] for q in rows), expected, strict=True):
+            self.assertAlmostEqual(r, x, delta=1e-9)
+        for q in rows:
+            self.assertAlmostEqual(q["M"], a["p"]["Md"] * verify.phi(q["t"]))
+            self.assertAlmostEqual(q["V"], a["node"]["R"] * (1 - q["t"] / 9800))
+            self.assertAlmostEqual(q["c"], min(600 * q["M"] / q["V"], 1.8 * q["h0"]))
+        data = deepcopy(self.data)
+        data["A"]["s"]["paired"][0]["V"] += 1
+        with self.assertRaises(ValueError):
+            verify.numbers(data)
 
     def test_publish_rolls_back(self):
         with TemporaryDirectory() as name:
@@ -362,7 +487,9 @@ class NumericalTests(unittest.TestCase):
             fake.write_bytes(b"test")
             # 模拟发布后最后一步校验失败。
             with (
-                patch.object(rebuild, "release_files", return_value={"test": stage / pr.GUIDE}),
+                patch.object(
+                    rebuild, "release_files", return_value={"test": stage / pr.GUIDE}
+                ),
                 patch.object(rebuild, "check_archive", side_effect=ValueError("test")),
                 self.assertRaises(ValueError),
             ):
@@ -372,7 +499,9 @@ class NumericalTests(unittest.TestCase):
 
     def test_alternate_output_never_overwrites(self):
         with (
-            patch.object(rebuild.sys, "argv", ["rebuild.py", "--out", str(pr.ROOT.parent)]),
+            patch.object(
+                rebuild.sys, "argv", ["rebuild.py", "--out", str(pr.ROOT.parent)]
+            ),
             patch("shutil.which", return_value="typst"),
             patch("sys.stderr", StringIO()),
             self.assertRaises(SystemExit),

@@ -14,6 +14,7 @@ from collections import Counter
 from itertools import pairwise
 from pathlib import Path
 
+import papercheck
 from project import (
     BLANK,
     BOOK,
@@ -62,20 +63,20 @@ def phi(u):
 
 
 # 与钢筋大样一致的图示标注值；不调用 design.ordinates 与 design.schedule。
-bars = (32, 28, 22, 32, 32, 32)
-ds = bars + (28, 8, 6, 8, 12, 8, 22)
-od = (35.8, 31.6, 25.1, 35.8, 35.8, 35.8, 31.6, 8.0, 7.0, 9.3, 13.9, 9.3, 25.1)
+bars = (32, 25, 22, 32, 32, 32)
+ds = bars + (28, 8, 6, 6, 12, 8, 22)
+od = (35.8, 28.4, 25.1, 35.8, 35.8, 35.8, 31.6, 8.0, 7.0, 7.0, 13.9, 9.3, 25.1)
 areas = [m.pi * d**2 / 2 for d in bars]
-Y = (1448.0, 1414.30, 1385.95, 1355.50, 1319.70, 1283.90)
+Y = (1446.5, 1414.4, 1387.65, 1357.2, 1321.4, 1285.6)
 U = (0, 1000, 1970, 2920)
-yt = (41, 115.7, 115.7, 115.7)
+yt = (41, 119.7, 119.7, 119.7)
 B = [u + y - t for u, y, t in zip(U, Y[2:], yt)]
 C = [u + 750 - t for u, t in zip(U, yt)]
-radius = (231, 336, 336, 336)
+radius = (237, 342, 342, 342)
 trim = [r * (m.sqrt(2) - 1) for r in radius]
 T = [x + y for x, y in zip(B, trim)]
 ends = T + [H]
-ties = [-150, *range(-100, 2301, 80), *range(2425, H + 1, 125)]
+ties = [-149, -44, 51, 146, *range(220, 2301, 80), *range(2425, H + 1, 125)]
 ties = ties + [L - u for u in reversed(ties[:-1])]
 Arow = [sum(areas[:k]) for k in range(2, 7)]
 weighted = [a * y for a, y in zip(areas, Y)]
@@ -94,7 +95,13 @@ def weld_axes(g):
     """自相邻钢筋中心线与外包径反求焊缝接触位置，按实际两端及两片骨架逐处复核。"""
     layout = g["seams"]
     fields(
-        layout, "焊缝汇总", pitch=875, shortCount=168, longCount=32, shortMetres=26.08, totalMetres=35.76
+        layout,
+        "焊缝汇总",
+        pitch=875,
+        shortCount=180,
+        longCount=32,
+        shortMetres=27.40,
+        totalMetres=36.96,
     )
     check(len(layout["short"]) == 5, "相邻排侧焊未齐")
     segments = []
@@ -109,13 +116,13 @@ def weld_axes(g):
         check(row["id"] == name and row["centers"] == centers, name + " 短缝中心")
         fields(row, name, height=y, len=size, midgap=L - 2 * centers[-1])
         near(Y[i] - y, od[i] / 2, name + " 双筋相贴")
-        left = T[i - 1] + 2 * size if i else -8
+        left = T[i - 1] + 2 * size if i else -1.5
         if i:
-            segments.append(("B", name, (T[i - 1], y, 39), (left, y, 39)))
+            segments.append(("B", name, (T[i - 1], y, 39.25), (left, y, 39.25)))
         for x in centers:
             lo, hi = x - size / 2, x + size / 2
             check(left < lo < hi < H, name + " 短缝位于直段")
-            segments.append(("S", name, (lo, y, 39), (hi, y, 39)))
+            segments.append(("S", name, (lo, y, 39.25), (hi, y, 39.25)))
             obstructions.extend([s for s in ties if lo - 4 <= s <= hi + 4])
     check(sorted(obstructions) == [460, 1340, 1740, 2220], "短缝与箍筋的投影位置")
     gaps = [
@@ -129,29 +136,46 @@ def weld_axes(g):
     segments.append(("U", "N3/N13", (-12.55, 41, 310), (-12.55, 41, 420)))
     for i in range(1, 4):
         end = U[i] - trim[i]
-        segments.append(("U", f"N{i + 3}/N7", (end - 5 * bars[i + 2], 97.8, 39), (end, 97.8, 39)))
+        segments.append(
+            (
+                "U",
+                f"N{i + 3}/N7",
+                (end - 5 * bars[i + 2], 101.8, 39.25),
+                (end, 101.8, 39.25),
+            )
+        )
+    check(layout["endCenters"] == [340, 740, 1140], "端肢短缝位置")
+    for cy in [340, 740, 1140]:
+        segments.append(
+            ("V", "N1/N2", (-93.2, cy - 40, 39.25), (-93.2, cy + 40, 39.25))
+        )
     result = []
     for kind, pair, p, q in segments:
         for sign in (1, -1):
             for right in (False, True):
-                points = [(L - u if right else u, 5600 + sign * z, 1500 - y) for u, y, z in (p, q)]
+                points = [
+                    (L - u if right else u, 5600 + sign * z, 1500 - y)
+                    for u, y, z in (p, q)
+                ]
                 result.append((kind, pair, *points))
-    near(2 * sum(m.dist(p, q) for _, _, p, q in result) / 1000, layout["totalMetres"], "双面净焊长")
+    near(
+        2 * sum(m.dist(p, q) for _, _, p, q in result) / 1000,
+        layout["totalMetres"],
+        "双面净焊长",
+    )
     return result
 
 
 def steel(g):
     weld_axes(g)
     # 用折线各段的理论长度减去每个倒圆处的切线，再加弧长。
-    lengths = [L + 16 + 2465 + m.pi * r for r in [117.7, 84]]
+    lengths = [L + 3 + 2 * (1336.9 - 101.8) + m.pi * r for r in [109.6, 77.5]]
     for i in range(4):
         a = radius[i]
         e = 2 * a * m.tan(m.pi / 8) - a * m.pi / 4
         f = 2 * a - a * m.pi / 2 if i == 0 else e
         free = 480 if i == 0 else 680
-        theoretical = (
-            750 - 39 if i == 0 else U[i] - (180.82424304264, 1150.82424304264, 2100.82424304264)[i - 1]
-        )
+        theoretical = 480 + 237 if i == 0 else 680 + 342 * (m.sqrt(2) - 1)
         shape = L - 2 * B[i] + 2 * (m.sqrt(2) * (B[i] - U[i]) + theoretical - e - f)
         lengths.append(shape)
         fields(
@@ -168,19 +192,28 @@ def steel(g):
             length=shape,
         )
     lengths.extend(
-        (19892, 2 * (1448 - 82) + 78 + 96 + 450 * m.pi * 22.5 / 180, 19900, 2950, 2040, 19900, 1530)
+        (
+            19902,
+            2 * (1446.5 - 86) + 78.5 + 96 + 450 * m.pi * 22.75 / 180,
+            19906,
+            2953,
+            2040,
+            19900,
+            1530,
+        )
     )
-    count = [2] * 7 + [183, 14, 24, 197, 14, 2]
-    check(g["ties"] == ties and len(ties) == 183, "全梁箍筋里程不符")
-    check(g["turns"] == [1, -1] * 91 + [1] and g["yaw"] == 18, "相邻道偏钩应交替")
+    count = [2] * 7 + [181, 18, 36, 197, 14, 2]
+    check(g["ties"] == ties and len(ties) == 181, "全梁箍筋里程不符")
+    check(g["turns"] == [1, -1] * 90 + [1] and g["yaw"] == 16, "相邻道偏钩应交替")
     check(
-        g["wingX"] == [i for i in range(-100, 19701, 100) if i not in (0, L)], "翼板横筋漏排或支座处重复"
+        g["wingX"] == [-86, 100, 210, *range(300, 19301, 100), 19390, 19500, 19686],
+        "翼板横筋漏排或支座处重复",
     )
     check(g["D"] == list(bars) and g["OD"] == list(od[:6]), "钢筋直径与指定试配不一致")
     for y, other in zip(Y, g["Y"]):
         near(other, y, "主筋轴线位置")
     table = g["steel"]
-    check(len(table["rows"]) == 13 and sum(count) == 448, "钢筋编号或总根数不符")
+    check(len(table["rows"]) == 13 and sum(count) == 462, "钢筋编号或总根数不符")
     totals = Counter()
     sizes = Counter()
     for j, (row, d, l, c) in enumerate(zip(table["rows"], ds, lengths, count), 1):
@@ -189,7 +222,16 @@ def steel(g):
         check(row["id"] == label and row["mat"] == kind, label + " 钢种或编号")
         unit = m.pi / 4 * (d / 1000) ** 2 * 7850
         mass = c * l / 1000 * unit
-        fields(row, label + " 下料", d=d, num=c, length=l, lm=c * l / 1000, unit=unit, kg=mass)
+        fields(
+            row,
+            label + " 下料",
+            d=d,
+            num=c,
+            length=l,
+            lm=c * l / 1000,
+            unit=unit,
+            kg=mass,
+        )
         totals[kind] += mass
         sizes[kind, d] += mass
     for label, value in totals.items():
@@ -238,7 +280,12 @@ def props(width, sloped, index):
         x -= (q * x - s - n * a * (v - x)) / (q + n * a)
     q, s, I = polygon_moments(width, sloped, x)
     near(q * x - s, n * a * (v - x), "换算截面静矩平衡")
-    icr = I - 2 * s * x + q * x * x + n * sum(w * (y - x) ** 2 for w, y in zip(areas[: index + 2], Y))
+    icr = (
+        I
+        - 2 * s * x
+        + q * x * x
+        + n * sum(w * (y - x) ** 2 for w, y in zip(areas[: index + 2], Y))
+    )
     A, S, I = polygon_moments(width, sloped, 1500)
     At = A + (n - 1) * a
     y = (S + (n - 1) * a * v) / At
@@ -271,17 +318,32 @@ def width(i, u, up=0.0, outside=False):
     y = h0[i] - up
     rho = min(0.1, max(0.01, a / (400 * (1500 - y))))
     de = 2 * a / m.pi / sum(bars[: i + 2])
-    cover = (34.1 if outside else 36) + up
+    cover = (35.6 if outside else 37.5) + up
     ss = Ms * phi(u) * 1e6 / (0.87 * a * y)
-    w = (Ms + 0.5 * Ml) * phi(u) / (0.87 * a * y) * 5 * (cover + 1.3 * de) / (0.36 + 1.7 * rho)
+    w = (
+        (Ms + 0.5 * Ml)
+        * phi(u)
+        / (0.87 * a * y)
+        * 5
+        * (cover + 1.3 * de)
+        / (0.36 + 1.7 * rho)
+    )
     return w, ss, de
 
 
 def flexure(q):
     f = q["f"]
     near(f["effectiveTop"], 160 - 80 * 1440 / 1900, "实际翼板边缘厚度")
-    x = 2 * M * 1e6 / (16.1 * 1640) / (1362 + m.sqrt(1362**2 - 2 * M * 1e6 / (16.1 * 1640)))
-    fields(f, "跨中初选", req=M * 1e6 / (330 * (1362 - x / 2)), x=x, minP=45 * 1.52 / 330)
+    x = (
+        2
+        * M
+        * 1e6
+        / (16.1 * 1640)
+        / (1362 + m.sqrt(1362**2 - 2 * M * 1e6 / (16.1 * 1640)))
+    )
+    fields(
+        f, "跨中初选", req=M * 1e6 / (330 * (1362 - x / 2)), x=x, minP=45 * 1.52 / 330
+    )
     check([t["ok"] for t in f["trial"]] == [False, False, True, True], "主筋试配判据")
     for i in range(5):
         tag = f"计入 {i + 2} 排"
@@ -294,11 +356,31 @@ def flexure(q):
             real += (330 * ar / 16.1 - ca) / min(1640, 200 + 1900 * (160 - real) / 80)
         true = 16.1 * (ca * v - cs) * 1e-6
         s = f["sec"][i]
-        fields(s, tag, As=ar, h0=v, x=x, Mu=mu, xi=x / v, P=ratio[i], trueX=real, trueMu=true)
+        fields(
+            s,
+            tag,
+            As=ar,
+            h0=v,
+            x=x,
+            Mu=mu,
+            xi=x / v,
+            P=ratio[i],
+            trueX=real,
+            trueMu=true,
+        )
         u = ends[i]
         test = f["tests"][i]
-        fields(test, tag, u=u, M=M * phi(u), reserve=mu - M * phi(u), trueReserve=true - M * phi(u))
-        check(min(true, mu) > M * phi(u) and real < 0.53 * Y[i + 1], tag + " 正截面承载力")
+        fields(
+            test,
+            tag,
+            u=u,
+            M=M * phi(u),
+            reserve=mu - M * phi(u),
+            trueReserve=true - M * phi(u),
+        )
+        check(
+            min(true, mu) > M * phi(u) and real < 0.53 * Y[i + 1], tag + " 正截面承载力"
+        )
         if mu <= M:
             near(phi(s["full"]) * M, mu, tag + " 水平线交点")
         else:
@@ -323,18 +405,38 @@ def flexure(q):
             move=width(i, min(H, u + 20), 2)[0],
         )
         check(w < 0.2, tag + " 名义裂缝超限")
-    near(max(width(i, min(u + 20, H), f["tol"])[0] for i, u in enumerate(ends)), 0.20, "裂缝偏差反解")
+    near(
+        max(width(i, min(u + 20, H), f["tol"])[0] for i, u in enumerate(ends)),
+        0.20,
+        "裂缝偏差反解",
+    )
     near(polygon_moments(2100, True, 1500)[0], q["p"]["A"], "混凝土轮廓面积")
 
 
 def vcon(y, p, pitch):
-    return 1.1 * 0.45 * 0.2 * y * m.sqrt(m.sqrt(35) * (2 + 0.6 * min(p, 2.5)) * av * 250 / (200 * pitch))
+    return (
+        1.1
+        * 0.45
+        * 0.2
+        * y
+        * m.sqrt(m.sqrt(35) * (2 + 0.6 * min(p, 2.5)) * av * 250 / (200 * pitch))
+    )
 
 
 def oblique(q):
     s = q["s"]
     share = 0.90 * shear(750)
-    sv = 2e-7 * 1.1**2 * (2 + 0.6 * ratio[0]) * m.sqrt(35) * av * 250 * 200 * h0[0] ** 2 / share**2
+    sv = (
+        2e-7
+        * 1.1**2
+        * (2 + 0.6 * ratio[0])
+        * m.sqrt(35)
+        * av
+        * 250
+        * 200
+        * h0[0] ** 2
+        / share**2
+    )
     fields(
         s,
         "抗剪配筋",
@@ -347,16 +449,56 @@ def oblique(q):
     )
     for r, u, a in zip(s["shares"], [750, *B], areas[2:]):
         v = max(shear(u) - share, 0)
-        fields(r, "分配剪力", s=u, Vs=v, req=v * m.sqrt(2) / 0.2475, have=a, cap=0.2475 * a / m.sqrt(2))
+        fields(
+            r,
+            "分配剪力",
+            s=u,
+            Vs=v,
+            req=v * m.sqrt(2) / 0.2475,
+            have=a,
+            cap=0.2475 * a / m.sqrt(2),
+        )
     lower = []
-    for r, u, pitch in zip(s["lower"], [0, 2300], [80, 125]):
+    for r, u, pitch in zip(s["lower"], [0, 2300], [95, 125]):
         v = vcon(h0[4], ratio[0], pitch)
         fields(r, "抗剪下界", start=u, cap=v, V=shear(u), margin=v - shear(u))
         lower.append(v - max(shear(u), 2 * M * 1000 * (H - u) / H**2))
     near(s["strong"], min(e["margin"] for e in s["lower"]), "抗剪余量")
     near(q["node"]["margin"], min(lower), "等效荷载工况")
-    expected = sorted([750, 2300, *B, *T])
+    expected = sorted([146, 220, 750, 2300, *B, *T])
     check(len(s["checks"]) == len(expected), "抗剪起点缺项")
+    check(len(s["paired"]) == len(expected), "同工况截面数量")
+    for u, alt in zip(expected, s["paired"]):
+        # 另用区间二分，不调用正算中的二次方程。
+        lo, hi = u, min(H - 0.01, u + 2650)
+        for _ in range(70):
+            t = (lo + hi) / 2
+            depth = h0[sum(t >= v for v in T)]
+            c = min(1.8 * depth, 0.3 * t * (2 * H - t) / (H - t))
+            if t - u < c:
+                lo = t
+            else:
+                hi = t
+        load = 8 * M * 1e6 / L**2
+        force = load * (H - t) / 1000
+        moment = load * t * (L - t) / 2e6
+        space = 95 if t <= 2300 else 125
+        cap = vcon(depth, ratio[sum(u > x + 1e-6 for x in T)], space)
+        fields(
+            alt,
+            "等效均布对应内力",
+            s=u,
+            c=c,
+            t=t,
+            h0=depth,
+            M=moment,
+            V=force,
+            sv=space,
+            cap=cap,
+            margin=cap - force,
+            m=moment * 1000 / (force * depth),
+            res=0,
+        )
     for u, r in zip(expected, s["checks"]):
         tag = r["name"]
         t = r["t"]
@@ -375,7 +517,9 @@ def oblique(q):
             def residual(x, i=i, j=j, t=t, u=u):
                 return h0[i] * (t - x) / (t - u) - (yt[j] + x - U[j])
 
-            if residual(max(left, u)) * residual(min(right, t)) < 0 and min(right, t) > max(left, u):
+            if residual(max(left, u)) * residual(min(right, t)) < 0 and min(
+                right, t
+            ) > max(left, u):
                 row = r["hits"][len(hits)]
                 near(residual(row["u"]), 0, "抗剪交点 " + tag)
                 hits.append(f"N{j + 3}")
@@ -417,15 +561,23 @@ def equilibrium(q):
         tag = r["id"] + " 斜切"
         idx = i + 2
         near(
-            (T[i] - r["u"]) ** 2 + (r["y"] - Y[idx] + radius[i]) ** 2, radius[i] ** 2, tag + " 圆弧交点"
+            (T[i] - r["u"]) ** 2 + (r["y"] - Y[idx] + radius[i]) ** 2,
+            radius[i] ** 2,
+            tag + " 圆弧交点",
         )
         near((t - r["u"]) * (1500 - x), (r["y"] - x) * (t - s), tag + " 斜线共点")
-        hits = [u for u in ties if s < u < t and 82 <= 1500 - (1500 - x) * (u - s) / (t - s) <= 1448]
+        hits = [
+            u
+            for u in ties
+            if s < u < t and 86 <= 1500 - (1500 - x) * (u - s) / (t - s) <= 1446.5
+        ]
         check(hits == r["hits"] and r["n"] == len(hits), tag + " 箍筋位置")
         near(sum(F[:idx]) + F[idx] * cs, 16.1 * 1640 * x / 1000, tag + " 水平平衡")
         near(F[idx] * sn + len(hits) * av * 0.25, shear(t), tag + " 竖向平衡")
         # 先对上缘取矩，再平移到压区中心。
-        m0 = sum(f * y for f, y in zip(F[:idx], Y)) + F[idx] * (cs * r["y"] + sn * (t - r["u"]))
+        m0 = sum(f * y for f, y in zip(F[:idx], Y)) + F[idx] * (
+            cs * r["y"] + sn * (t - r["u"])
+        )
         m0 += sum((t - u) * av * 0.25 for u in hits)
         mr = (m0 - x * x * 16.1 * 1640 / 2000) / 1000
         fields(r, tag, mr=mr, m=M * phi(t), gap=mr - M * phi(t), V=shear(t))
@@ -433,9 +585,16 @@ def equilibrium(q):
         a, sy, _ = polygon_moments(1640, True, depth)
         near(a * 16.1 / 1000, sum(F[:idx]) + F[idx] * cs, tag + " 实际斜底水平平衡")
         st = r["trueS"]
-        near((t - r["u"]) * (1500 - depth), (r["y"] - depth) * (t - st), tag + " 实际斜底切线")
+        near(
+            (t - r["u"]) * (1500 - depth),
+            (r["y"] - depth) * (t - st),
+            tag + " 实际斜底切线",
+        )
         hits2 = [
-            u for u in ties if st < u < t and 82 <= 1500 - (1500 - depth) * (u - st) / (t - st) <= 1448
+            u
+            for u in ties
+            if st < u < t
+            and 86 <= 1500 - (1500 - depth) * (u - st) / (t - st) <= 1446.5
         ]
         check(hits2 == hits, tag + " 斜底修正前后穿越竖肢一致")
         fields(r, tag, trueY=sy / a, trueMr=(m0 - 16.1 * sy / 1000) / 1000)
@@ -446,8 +605,8 @@ def equilibrium(q):
     # 区段的几何筛选从端部锚固投影重新求得，另以 ≤1 mm 间隔全段复查。
     cuts = [0.0]
     for i, r in enumerate(j["stations"]):
-        p = 0 if i == 0 else 1016 / m.sqrt(2)
-        yy = yt[i] + ((231 if i == 0 else trim[i]) + 33 * bars[i + 2] - p) / m.sqrt(2)
+        p = 0 if i == 0 else 1022 / m.sqrt(2)
+        yy = yt[i] + ((237 if i == 0 else trim[i]) + 33 * bars[i + 2] - p) / m.sqrt(2)
         u = U[i] + yy - yt[i]
         start = max(T[i], 1500 * u / (1500 - yy))
         fields(r, "弯筋计入位置", start=start, u=u, y=yy)
@@ -496,7 +655,16 @@ def lifting(q):
     def moment(u):
         return R * u / 1000 - 0.5 * load * ((u + 180) / 1000) ** 2
 
-    fields(c, "吊点及跨内内力", q=load, R=R, mn=moment(0), mp=moment(H), V=R - load * 0.18, pad=R / 60)
+    fields(
+        c,
+        "吊点及跨内内力",
+        q=load,
+        R=R,
+        mn=moment(0),
+        mp=moment(H),
+        V=R - load * 0.18,
+        pad=R / 60,
+    )
     z = []
     pressures = []
     tension = []
@@ -519,13 +687,13 @@ def lifting(q):
                 "施工应力",
                 M=moment(u),
                 sc=slope * x,
-                sb=n * slope * (1448 - x),
+                sb=n * slope * (1446.5 - x),
                 ss=n * slope * (h0[i] - x),
             )
     neg = c["neg"]
     a7 = n * m.pi * 28**2 / 2
-    x = (-a7 + m.sqrt(a7**2 + 400 * 1418 * a7)) / 200
-    I = 200 * x**3 / 3 + a7 * (1418 - x) ** 2
+    x = (-a7 + m.sqrt(a7**2 + 400 * 1414 * a7)) / 200
+    I = 200 * x**3 / 3 + a7 * (1414 - x) ** 2
     slope = abs(moment(0)) * 1e6 / I
     fields(
         neg,
@@ -533,10 +701,10 @@ def lifting(q):
         x=x,
         Icr=I,
         sc=slope * x,
-        sb=slope * n * (1418 - x),
+        sb=slope * n * (1414 - x),
         deck=slope * n * (1500 - 58.2 - x),
     )
-    z.append(1418 - x / 3)
+    z.append(1414 - x / 3)
     tau = (R - load * 0.18) * 5 / min(z)
     fields(
         c,
@@ -572,11 +740,11 @@ def deflection(q):
         cam=fs - 0.5 * extra,
         limit=L / 600,
         threshold=L / 1600,
-        adopt=36.6,
-        quarter=27.5,
+        adopt=round(fs - 0.5 * extra, 1),
+        quarter=round(0.75 * round(fs - 0.5 * extra, 1), 1),
     )
     for row in w["table"]:
-        near(row["v"], 36.6 * phi(row["u"]), "预拱放样")
+        near(row["v"], round(fs - 0.5 * extra, 1) * phi(row["u"]), "预拱放样")
 
     # 未开裂段积分是多项式。开裂段另有 u/phi(u) 项，可直接用对数原函数核对数值积分。
     def primitive(u):
@@ -622,38 +790,43 @@ def deck_and_access(g, q):
     check(det["zs"] == zz, "N12 横向位置不符")
     fields(g, "翼板轴线", ytie=46.6, ydeck=58.2, u13=-25.1, z13=765)
     check(
-        g["waist"] == list(range(170, 1371, 200)) and g["extra"] == list(range(270, 1271, 200)),
+        g["waist"] == list(range(190, 1231, 130))
+        and g["extra"] == list(range(255, 1296, 130)),
         "腹板通长及端区腰筋坐标",
     )
 
     def fewest(points, first, last):
         return min(
-            bisect_left(points, x + 1000) - bisect_left(points, x) for x in range(first, last - 999)
+            bisect_left(points, x + 1000) - bisect_left(points, x)
+            for x in range(first, last - 999)
         )
 
-    counts = fewest(g["wingX"], -180, L + 180), fewest(sorted(zz + [-z for z in zz]), -1050, 1050)
+    counts = (
+        fewest(g["wingX"], -180, L + 180),
+        fewest(sorted(zz + [-z for z in zz]), -1050, 1050),
+    )
     check(counts == (9, 6), "完整米带钢筋根数不符")
-    rho = 100 * 5 * 36 * m.pi / (1000 * 113.4)
+    rho = 100 * (1000 / 186) * 36 * m.pi / (1000 * 113.4)
     fields(
         det["deck"],
         "翼板网和腰筋",
         count=counts[0],
         distCount=counts[1],
-        area=180 * m.pi,
+        area=1000 / 186 * 36 * m.pi,
         rho=rho,
-        crossMin=100,
+        crossMin=90,
         longMin=70,
-        supportMin=74.9,
-        crossGap=86.1,
+        supportMin=60.9,
+        crossGap=76.1,
         longGap=60.7,
-        supportGap=55.4,
-        sideMax=200,
-        denseMax=100,
+        supportGap=41.4,
+        sideMax=130,
+        denseMax=65,
     )
     for group, val in [
-        ("N11-N11", 86.1),
+        ("N11-N11", 76.1),
         ("N3-N11", 94.4 / m.sqrt(2) - 19.5),
-        ("N11-N13", m.hypot(74.9, 5.6) - 19.5),
+        ("N11-N13", m.hypot(60.9, 5.6) - 19.5),
         ("N12-N12", 60.7),
         ("N11-N12", 0),
         ("N12-N13", 0),
@@ -662,8 +835,8 @@ def deck_and_access(g, q):
     # 先按 u 方向把不能容纳试插量规的整毫米位置标出，再逐段查找可用区。
     # 与生成程序的连续区间排序、求交和取整相互独立。
     probe = q["spatial"]["probe"]
-    fields(probe, "试插规格", diameter=20, allowance=2.5, width=42, depth=1450)
-    offset = (22.5 + 70.5 / m.sqrt(2)) * m.sin(m.pi / 10)
+    fields(probe, "试插规格", diameter=20, allowance=2.5, width=42.5, depth=1450)
+    offset = (22.75 + 70.75 / m.sqrt(2)) * m.sin(m.radians(16))
     blocked = set()
     ranges = []
 
@@ -685,8 +858,8 @@ def deck_and_access(g, q):
             else:
                 slots[-1][1] = x
     axes = probe["axes"]
-    check(len(axes) == len(slots) == 210, "试插通道缺漏")
-    clear = 21 - 10
+    check(len(axes) == len(slots) == 212, "试插通道缺漏")
+    clear = 21.25 - 10
     for u, (lo, hi) in zip(axes, slots):
         check(u == int(u) and lo <= u <= hi, "试插位置占用钢筋投影")
         left = min(u - x for _, x in ranges if x < u)
@@ -694,23 +867,25 @@ def deck_and_access(g, q):
         check(abs(left - right) <= 1 + 1e-8, "试插量规未居中")
         clear = min(clear, left - 10, right - 10)
     max_pitch = max(v - u for u, v in pairwise(axes))
-    check(probe["end"] == [axes[0] + 180, L + 180 - axes[-1]] == [124, 124], "端部试插位置")
+    check(
+        probe["end"] == [axes[0] + 180, L + 180 - axes[-1]] == [71, 71], "端部试插位置"
+    )
     fields(probe, "试插尺寸", step=max_pitch, clear=clear, minRadius=max_pitch / 1.5)
-    near(clear, 3.05, "量规单侧预留")
+    near(clear, 4.05, "量规单侧预留")
     check(max_pitch == 113, "最大试插间距")
     return [
-        ("腹板通长腰筋间距", 200, 200, "≤", "mm"),
-        ("端部腰筋合成间距", 100, 150, "≤", "mm"),
+        ("腹板通长腰筋间距", 130, 200, "≤", "mm"),
+        ("端部腰筋合成间距", 65, 150, "≤", "mm"),
         ("翼板横筋公称直径", 12, 10, "≥", "mm"),
         ("翼板分布筋公称直径", 8, 8, "≥", "mm"),
-        ("翼板横筋间净距（加严）", 86.1, 40, "≥", "mm"),
-        ("翼板横筋至支点横筋投影净距（加严）", 55.4, 40, "≥", "mm"),
+        ("翼板横筋间净距（加严）", 76.1, 40, "≥", "mm"),
+        ("翼板横筋至支点横筋投影净距（加严）", 41.4, 40, "≥", "mm"),
         ("翼板分布筋间净距（自定控制）", 60.7, 40, "≥", "mm"),
         ("N3 上弧至 N11 净距（加严）", 94.4 / m.sqrt(2) - 19.5, 40, "≥", "mm"),
         ("翼根负弯矩侧构造配筋百分率", rho, 45 * 1.52 / 330, "≥", "%"),
-        ("翼板任一米带内通长横筋", 9, 5, "≥", "根"),
+        ("翼板任一米带内通长横筋", 9, 1000 / 186, "≥", "根"),
         ("翼板任一米带内纵向分布筋", 6, 5, "≥", "根"),
-        ("焊缝外包计入后两片间通道", 42, 40, "≥", "mm"),
+        ("焊缝外包计入后两片间通道", 42.5, 40, "≥", "mm"),
         ("试插量规径向预留（自定控制）", clear, 2.5, "≥", "mm"),
     ]
 
@@ -792,7 +967,38 @@ def numbers(data):
     )
     check(q["p"]["grade"] == "C35" and q["p"]["name"] == "二级", "采用的材料或等级有误")
     by_name = {row["name"]: row for row in q["checks"]}
-    check(len(by_name) == len(q["checks"]) == 81, "数值判据缺项或重名")
+    mix = g["mix"]
+    fields(
+        mix,
+        "试配起点",
+        binder=375,
+        wb=0.38,
+        slag=0.25,
+        wb_max=0.4,
+        D=10,
+        binder_min=300,
+        binder_max=400,
+        slag_max=0.40,
+        df=70,
+        cl=0.06,
+        alkali=1.8,
+        sulphate=3.5,
+        cycle=300,
+        temp=28,
+        cure=14,
+    )
+    near(mix["cement"] + mix["slag_mass"], mix["binder"], "胶凝材料质量平衡")
+    near(mix["binder"] * mix["slag"], mix["slag_mass"], "矿渣质量平衡")
+    near(mix["binder"] * mix["wb"], mix["water"], "净用水平衡")
+    check(
+        mix["sieve"] == [[2.36, 100, 100], [4.75, 95, 100], [9.5, 0, 0], [16, 0, 0]],
+        "单粒级控制筛余",
+    )
+    trial = {name: row for name, row in by_name.items() if name.startswith("试配")}
+    check(
+        len(trial) == 8 and len(by_name) == len(q["checks"]) == 100 + len(trial),
+        "数值判据缺项或重名",
+    )
     for name, row in by_name.items():
         v, limit = row["value"], row["limit"]
         passed = {"≥": v >= limit - 1e-9, "≤": v <= limit + 1e-9, ">": v > limit}
@@ -800,30 +1006,92 @@ def numbers(data):
             m.isfinite(v) and m.isfinite(limit) and passed.get(row["op"]) and row["ok"],
             "限值判断 " + name,
         )
+    par = q["spatial"]["parallel"]
+    fields(
+        par,
+        "空间平行筛查",
+        cases=152806,
+        welded=30,
+        lines=1226,
+        families=80,
+        gap=m.hypot(149 - 111.1, 22.75) - 21.9,
+    )
+    check(
+        len(par["rows"]) == par["families"]
+        and sum(x["count"] for x in par["rows"]) == par["cases"],
+        "平行筋分组或数量有误",
+    )
+    check(
+        sum(par["contacts"].values()) == 30 and par["contacts"]["N1/N2·y"] == 4,
+        "贴焊段清单",
+    )
+    test_gaps = {
+        "N1/N8·y": m.hypot(37.9, 22.75) - 21.9,
+        "N2/N8·y": m.hypot(35, 22.75) - 18.2,
+        "N6/N9·u": m.hypot(55.6, 30.25) - 21.4,
+        "N4/N9·u": m.hypot(70.3, 30.25) - 21.4,
+        "N3/N9·u": m.hypot(157.65, 30.25) - 16.05,
+    }
+    for item in par["rows"]:
+        name = item["name"]
+        near(item["center"], m.dist(item["p"], item["q"]), name + " 平行轴距")
+        near(item["gap"], item["center"] - item["deduction"], name + " 净距")
+        check(item["hi"] > item["lo"] and item["gap"] >= 22, name + " 重叠或净距无效")
+        if name in test_gaps:
+            near(item["gap"], test_gaps.pop(name), name + " 独立复测")
+    check(not test_gaps, "控制平行组合缺项")
+    fields(
+        q["spatial"]["limits"],
+        "粗集料筛选",
+        loss=2,
+        aggregate=10,
+        maxSize=(par["gap"] - 2) / 2,
+    )
+    fields(
+        g,
+        "分段箍距",
+        sv0=105,
+        sv1=95,
+        sv2=125,
+        split=2300,
+        leg=62,
+        a1=53.5,
+        r1=109.6,
+        r2=77.5,
+        xc=-1.5,
+        yc=1336.9,
+    )
+    fields(
+        q["node"],
+        "端部表面网",
+        pV=100 * av / (200 * 105),
+        pH=100 * 36 * 9 * m.pi / (200 * 1500),
+    )
     weld = q["spatial"]["weld"]
     # 纵向试拼外包 36×28，横向 22×28。按真实直线段和矩形边界独立复算控制净隙。
-    # 偏钩绕一侧竖肢转 18°。尾直段上的两点用各自水平投影 p、q 参数化。
-    # 同道轴距平方为 (q sinθ)²+(p-q)²+(123-p-q cosθ)²，对 p、q 分别求偏导。
-    cosine, sine = m.cos(m.pi / 10), m.sin(m.pi / 10)
+    # 偏钩绕一侧竖肢转 16°。尾直段上的两点用各自水平投影 p、q 参数化。
+    # 同道轴距平方为 (q sinθ)²+(p-q)²+(124-p-q cosθ)²，对 p、q 分别求偏导。
+    cosine, sine = m.cos(m.radians(16)), m.sin(m.radians(16))
     diff = 1 - cosine
-    p = 123 * (2 + diff * cosine) / (4 - diff**2)
-    v = 123 - p
-    low = 22.5 * (1 + 1 / m.sqrt(2))
+    p = 124 * (2 + diff * cosine) / (4 - diff**2)
+    v = 124 - p
+    low = 22.75 * (1 + 1 / m.sqrt(2))
     end = low + 48 / m.sqrt(2)
     check(low < v < p < end, "N8 最近点须在两尾直段内")
-    inside = m.hypot(v * sine, p - v, 123 - p - v * cosine) - 8
-    # 50 mm 档是偏钩尾端与下一箍同侧平钩的垂足。其余档按两端都向内偏的下界核对。
+    inside = m.hypot(v * sine, p - v, 124 - p - v * cosine) - 8
+    # 74 mm 档是偏钩尾端与下一箍同侧平钩的垂足。其余档按两端都向内偏的下界核对。
     check(low < end * (1 + cosine) / 2 < end, "N8 相邻箍垂足范围")
-    between = m.hypot(50 - end * sine, end * diff / m.sqrt(2)) - 8
-    check(80 - 2 * end * sine - 8 > between, "N8 间隔控制段")
+    between = m.hypot(74 - end * sine, end * diff / m.sqrt(2)) - 8
+    check(min(80 - end * sine, 125 - 2 * end * sine) - 8 > between, "N8 间隔控制段")
     near(q["spatial"]["hookGap"], inside, "N8 同道偏钩净距")
     near(q["spatial"]["pairs"]["N8-N8"][0], between, "N8 异道偏钩净距")
-    leg_gap = 61.5 - 4 - 39 - 18
+    leg_gap = 62 - 4 - 39.25 - 18
     cross_gap = m.hypot(430 - 420, 58.2 - 41 - 14) - od[11] / 2
     weld_gap = Y[0] - od[0] / 2 - (Y[2] - od[2] / 2) - 28
     weld_cover = 41 - 14
-    sag = 336 * (1 - m.cos(m.pi / 720))
+    sag = 342 * (1 - m.cos(m.pi / 720))
     expected_gauges = {
+        "端肢短缝": (12, 69.5 - 3.5 - 39.25 - 18, 9),
         "主筋短缝": (168, leg_gap, 8),
         "下弯长缝": (16, leg_gap, 8),
         "上弯长缝": (12, leg_gap, 8),
@@ -834,7 +1102,14 @@ def numbers(data):
         row = weld["groups"][tag]
         fields(row, tag, n=count, gap=gap)
         check(row["at"][3] == nearest, tag + " 控制钢筋不符")
-    fields(weld, "焊位净空", net=leg_gap - sag, sag=sag, mutual=weld_gap, minCover=weld_cover)
+    fields(
+        weld,
+        "焊位净空",
+        net=leg_gap - sag,
+        sag=sag,
+        mutual=weld_gap,
+        minCover=weld_cover,
+    )
     near(
         q["spatial"]["covers"][10]["c"],
         (80 + 30 * 80 / 950 - 46.6 - od[10] / 2) / m.hypot(1, 80 / 950),
@@ -846,10 +1121,16 @@ def numbers(data):
         ("不同焊位试拼外包间净距", weld_gap, 0, ">", "mm"),
         ("支点通过根数", 4, max(2, (2 * len(bars) + 4) // 5), "≥", "根"),
         ("同心端弯轴线半径差", Y[0] - Y[1], (od[0] + od[1]) / 2, "≥", "mm"),
-        ("箍钩内径余量", 37 - max(bars), 0, ">", "mm"),
+        ("箍钩内径余量", 37.5 - max(bars), 0, ">", "mm"),
         ("两箍钩错开净距", inside, 0, "≥", "mm"),
         ("相邻箍筋偏钩净距", between, 0, ">", "mm"),
         ("同片相邻层侧缝沿梁错开量", g["seams"]["gap"], 0, "≥", "mm"),
+        ("平行非贴焊直段最小净距", par["gap"], 20, "≥", "mm"),
+        ("平行直段扣除 2 mm 综合损失", par["gap"] - 2, 20, "≥", "mm"),
+        ("端区表面网最大纵向步距", 105, 300, "≤", "mm"),
+        ("焊后中缝扣除 2 mm 综合损失", 40.5, 40, "≥", "mm"),
+        ("首末试插点距端面下限", 71, 50, "≥", "mm"),
+        ("首末试插点距端面上限", 71, 100, "≤", "mm"),
         *deck_and_access(g, q),
     ]:
         check(name in by_name, "核查表缺项 " + name)
@@ -858,15 +1139,26 @@ def numbers(data):
         fields(row, name, value=value, limit=limit)
     for test in [steel, flexure, oblique, equilibrium, lifting, deflection]:
         test(g if test == steel else q)
-    fields(q["det"], "翼缘", width=230, n=2, avail=32 * m.pi, wingArea=80 * m.pi, spacing=200, cross=200)
-    fields(q["det"]["deck"], "N3 上弧与 N11", arcFoot=52.8, arcGap=94.4 / m.sqrt(2) - 19.5)
-    near(q["spatial"]["minCover"], 25.2, "几何保护层控制值")
+    fields(
+        q["det"],
+        "翼缘",
+        width=230,
+        n=2,
+        avail=32 * m.pi,
+        wingArea=80 * m.pi,
+        spacing=200,
+        cross=186,
+    )
+    fields(
+        q["det"]["deck"], "N3 上弧与 N11", arcFoot=52.8, arcGap=94.4 / m.sqrt(2) - 19.5
+    )
+    near(q["spatial"]["minCover"], 26.75, "几何保护层控制值")
     arc = q["spatial"]["upper"]
     # 用斜向等距坐标表示圆，再检验公法线与圆弧切向垂直。
     u, z = arc["u"], arc["z"]
-    near((231 - m.sqrt(2) * u) ** 2 + (270 - z) ** 2, 231**2, "上弯真形")
+    near((237 - m.sqrt(2) * u) ** 2 + (276.25 - z) ** 2, 237**2, "上弯真形")
     near(
-        (140 - u) * (270 - z) / m.sqrt(2) + (z - 61.5) * (231 - m.sqrt(2) * u),
+        (146 - u) * (276.25 - z) / m.sqrt(2) + (z - 62) * (237 - m.sqrt(2) * u),
         0,
         "上弯与箍肢公法线",
         tol=1e-6,
@@ -874,20 +1166,22 @@ def numbers(data):
     fields(
         arc,
         "上弯最近点",
-        tie=140,
+        tie=146,
         y=41 + u,
-        theta=m.degrees(m.acos((270 - z) / 231)),
-        distance=m.hypot(u - 140, z - 61.5),
-        gap=m.hypot(u - 140, z - 61.5) - 16.55,
+        theta=m.degrees(m.acos((276.25 - z) / 237)),
+        distance=m.hypot(u - 146, z - 62),
+        gap=m.hypot(u - 146, z - 62) - 16.55,
     )
     # 0.5° 线段逼近误差不超过 R[1 - cos(0.25°)]。
     near(
         arc["gap"],
         q["spatial"]["pairs"]["N3-N8"][0],
         "上弯离散距离",
-        tol=231 * (1 - m.cos(m.radians(0.25))) + 1e-7,
+        tol=237 * (1 - m.cos(m.radians(0.25))) + 1e-7,
     )
-    print("独立复算通过。核对组合、分段抗弯、剪压端取角、弯弧平衡、施工应力、裂缝、挠度及钢筋数量。")
+    print(
+        "独立复算通过。核对组合、分段抗弯、剪压端取角、弯弧平衡、施工应力、裂缝、挠度及钢筋数量。"
+    )
     print(len(q["checks"]), "项数值判据满足，材料、等级与截面和第 2 组一致。")
 
 
@@ -905,7 +1199,10 @@ def required(content, terms, tag):
         "两方案共用",
         "\ufffd",
     ):
-        check(item not in text.replace("S-01A3", "S-01"), f"{tag} 有旧方案文字或异常字符 {item}")
+        check(
+            item not in text.replace("S-01A3", "S-01"),
+            f"{tag} 有旧方案文字或异常字符 {item}",
+        )
     return text
 
 
@@ -932,7 +1229,9 @@ def paper_geometry(page):
 
 
 def has_point(points, target, label):
-    check(any(m.dist(p, target) < 0.0006 for p in points), f"{label} 缺少或移位 {target}")
+    check(
+        any(m.dist(p, target) < 0.0006 for p in points), f"{label} 缺少或移位 {target}"
+    )
 
 
 def grid(page, data):
@@ -943,7 +1242,10 @@ def grid(page, data):
     for k in range(351):
         check((0, k, 500, k) in rounded, "米格横线缺失 " + str(k))
     if data is None:
-        check(not chains and len(segments) == len(page.get_drawings()), "空白米格纸应只有网格与边尺")
+        check(
+            not chains and len(segments) == len(page.get_drawings()),
+            "空白米格纸应只有网格与边尺",
+        )
         return
     has_point(segments, (388, 328, 488, 328), "米格图 100 mm 校尺")
     has_point(segments, (30, 120, 428, 120), "米格图弯矩零线")
@@ -962,7 +1264,11 @@ def grid(page, data):
         has_point(points, (30 + x, 120 + M * phi(25 * x) / 20), "包络落点")
     mus = [s["Mu"] for s in data["A"]["f"]["sec"]]
     nodes = [(0, 0), (0, mus[0])]
-    squares = [((x + u) / 2, (y + v) / 2) for x, y, u, v in boxes if abs(x - u) < 2 and abs(y - v) < 2]
+    squares = [
+        ((x + u) / 2, (y + v) / 2)
+        for x, y, u, v in boxes
+        if abs(x - u) < 2 and abs(y - v) < 2
+    ]
     for i in range(4):
         nodes.extend([(C[i], mus[i]), (B[i], mus[i + 1])])
         c, b, t = [30 + u / 25 for u in (C[i], B[i], T[i])]
@@ -998,7 +1304,9 @@ def check_plot(page, data):
         for width, value in zip(widths, expected, strict=True):
             rect = tuple(n * scale for n in (x, y0, x + width, y0 + height))
             cell = "".join(page.get_textbox(rect).split())
-            check(cell == value, f"手绘表 ({x:.1f}, {y0:.1f}) 应为 {value}，得到 {cell}")
+            check(
+                cell == value, f"手绘表 ({x:.1f}, {y0:.1f}) 应为 {value}，得到 {cell}"
+            )
             x += width
 
     def tenth(v):
@@ -1020,7 +1328,13 @@ def check_plot(page, data):
                 [15, 18, 17, 17, 24],
                 5.67,
                 i,
-                [str(u // 25), f"{demand / 20:.2f}", half_grid(demand / 20), str(u), f"{demand:.2f}"],
+                [
+                    str(u // 25),
+                    f"{demand / 20:.2f}",
+                    half_grid(demand / 20),
+                    str(u),
+                    f"{demand:.2f}",
+                ],
             )
     for i in range(4):
         xy = [U[i], yt[i], C[i], B[i], T[i], Y[i + 2], radius[i]]
@@ -1063,7 +1377,9 @@ def check_plot(page, data):
     level = 257.5 + (hi - lo) / 20
     has_point(points, (17 + C[0] / 25, 257.5), "定位表示例 C3")
     has_point(
-        [((x + u) / 2, (y + v) / 2) for x, y, u, v in boxes], (17 + B[0] / 25, level), "定位表示例 B3"
+        [((x + u) / 2, (y + v) / 2) for x, y, u, v in boxes],
+        (17 + B[0] / 25, level),
+        "定位表示例 B3",
     )
     tx = 17 + T[0] / 25
     has_point(segments, (tx, 257.5, tx, level), "定位表示例 T3")
@@ -1092,7 +1408,10 @@ def check_curve(strokes, a, b):
         u, v = x - x0, y - y0
         target = a + j / 4
         actual = (a + (u * dx - v * dy) / length, h(a) + (u * dy + v * dx) / length)
-        check(m.dist(actual, (target, h(target))) < 0.0005, "曲线板与弯矩包络不吻合，x = " + str(target))
+        check(
+            m.dist(actual, (target, h(target))) < 0.0005,
+            "曲线板与弯矩包络不吻合，x = " + str(target),
+        )
         restored[target] = actual
     return restored
 
@@ -1122,7 +1441,7 @@ def check_rulers(page, data):
         notch(21 + moment / 20, 69, 1.7)
     for u in [*range(0, 9800, 1000), 9800]:
         notch(21 + M * phi(u) / 20, 103, -1.7)
-    for h in [0, 82, 750, 1500]:
+    for h in [0, 86, 750, 1500]:
         notch(213.5 + h / 25, 69, 1.7)
     notch(213.5, 103, -1.7)
     for h in Y:
@@ -1139,7 +1458,8 @@ def check_rulers(page, data):
             notch(*chain[(x - start) * 4], 1.7)
     overlap = set(halves[0]) & set(halves[1])
     check(
-        len(overlap) == 161 and all(m.dist(halves[0][x], halves[1][x]) < 0.0006 for x in overlap),
+        len(overlap) == 161
+        and all(m.dist(halves[0][x], halves[1][x]) < 0.0006 for x in overlap),
         "曲线板相接处错位",
     )
 
@@ -1148,7 +1468,9 @@ def check_steps(folder, data):
     """分步图须能离线使用。按纸面读数独立还原坐标，逐排核对钢筋路径。"""
     html = (folder / STEPS).read_text(encoding="utf-8")
     tpl = (folder / ROOT.name / "分步画法.html.in").read_text(encoding="utf-8")
-    raw = html.partition('<script id="data" type="application/json">')[2].partition("</script>")[0]
+    raw = html.partition('<script id="data" type="application/json">')[2].partition(
+        "</script>"
+    )[0]
     check(raw and html == tpl.replace("__M01_DATA__", raw), "分步图模板与文件不同步")
     model = json.loads(raw)
     near(model["peak"], M, "分步图跨中弯矩")
@@ -1165,9 +1487,12 @@ def check_steps(folder, data):
         else:
             check(row["cross"] is None, "分步图多余交点")
     check(len(model["bars"]) == 7 and len(model["bends"]) == 4, "分步图钢筋数量")
-    for i, depth in enumerate((*Y, 82)):
+    for i, depth in enumerate((*Y, 86)):
         bar = model["bars"][i]
-        check(bar.endswith(f"L392.000000 {depth / 25 - 90:.6f}"), f"分步图 N{i + 1} 跨中纵坐标")
+        check(
+            bar.endswith(f"L392.000000 {depth / 25 - 90:.6f}"),
+            f"分步图 N{i + 1} 跨中纵坐标",
+        )
     for i, row in enumerate(model["bends"]):
         fields(
             row,
@@ -1192,7 +1517,8 @@ def drawing_cells(data, first, read):
         for width, value in zip(widths, expected, strict=True):
             cell = "".join(read(x, y, x + width, y + height).split())
             check(
-                cell == "".join(str(value).split()), f"图纸 ({x:.1f}, {y:.1f}) 应为 {value}，得到 {cell}"
+                cell == "".join(str(value).split()),
+                f"图纸 ({x:.1f}, {y:.1f}) 应为 {value}，得到 {cell}",
             )
             x += width
 
@@ -1221,7 +1547,14 @@ def drawing_cells(data, first, read):
         [12, 20, 12, 20, 16, 20],
         7,
         0,
-        ["图号", "S-01" if first else "S-02", "比例", "见各图", "日期", project["date"]],
+        [
+            "图号",
+            "S-01" if first else "S-02",
+            "比例",
+            "见各图",
+            "日期",
+            project["date"],
+        ],
     )
     if first:
         steel = data["g"]["steel"]
@@ -1264,7 +1597,7 @@ def drawing_cells(data, first, read):
         a = U[i] - trim[i]
         start = U[i] + (radius[i] if i == 0 else trim[i]) / m.sqrt(2)
         stop = B[i] - trim[i] / m.sqrt(2)
-        tail = "|z|=270～750" if i == 0 else f"u={a - 680:.2f}～{a:.2f}"
+        tail = "|z|=276.25～756.25" if i == 0 else f"u={a - 680:.2f}～{a:.2f}"
         cells(
             153,
             144,
@@ -1297,6 +1630,7 @@ def drawing_cells(data, first, read):
     groups = data["A"]["spatial"]["weld"]["groups"]
     for i, (tag, dims, pairs) in enumerate(
         [
+            ("端肢短缝", "36×28(z,u)", ["端肢短缝"]),
             ("纵向短缝", "36×28(z,y)", ["主筋短缝"]),
             ("纵向长缝", "36×28(z,y)", ["下弯长缝", "上弯长缝"]),
             ("N3/N13", "22×28(u,y)", ["横锚长缝"]),
@@ -1307,9 +1641,14 @@ def drawing_cells(data, first, read):
             194,
             261.5,
             [27, 27, 23, 31],
-            5.5,
+            4.6,
             1 + i,
-            [tag, dims, sum(groups[k]["n"] for k in pairs), f"N{closest['at'][3]} {closest['gap']:.2f}"],
+            [
+                tag,
+                dims,
+                sum(groups[k]["n"] for k in pairs),
+                f"N{closest['at'][3]} {closest['gap']:.2f}",
+            ],
         )
 
 
@@ -1320,11 +1659,16 @@ def drawing_page(page, data, first):
     def coords(path):
         return tuple(round(v * ratio, 3) for v in path["rect"])
 
-    for path, target in zip(paths[:2], [(30, 10, 410, 287), (310, 252, 410, 287)], strict=True):
-        check(path["items"][0][0] == "re" and coords(path) == target, "图框或图标尺寸不符")
+    for path, target in zip(
+        paths[:2], [(30, 10, 410, 287), (310, 252, 410, 287)], strict=True
+    ):
+        check(
+            path["items"][0][0] == "re" and coords(path) == target, "图框或图标尺寸不符"
+        )
         near(path["width"] * ratio, 0.7, "图框及图标外框线", tol=0.001)
     check(
-        {round(v["width"] * ratio, 3) for v in paths if v["width"]} == {0.13, 0.25, 0.35, 0.7},
+        {round(v["width"] * ratio, 3) for v in paths if v["width"]}
+        == {0.13, 0.35, 0.7},
         "线宽分组错误",
     )
     lines = set()
@@ -1333,7 +1677,11 @@ def drawing_page(page, data, first):
         check(x0 >= 30 and y0 >= 10 and x1 <= 410 and y1 <= 287, "图元超出图框")
         if geometry["width"] and y0 == y1:
             lines.add((x0, x1, y0, round(geometry["width"] * ratio, 3)))
-    pairs = sum(1 for a, b, y, w in lines if w == 0.35 and (a, b, round(y + 1.65, 3), 0.13) in lines)
+    pairs = sum(
+        1
+        for a, b, y, w in lines
+        if w == 0.35 and (a, b, round(y + 1.65, 3), 0.13) in lines
+    )
     check(pairs == (12 if first else 9), "视图标题双下划线不符")
     for run in page.get_texttrace():
         x0, y0, x1, y1 = (v * ratio for v in run["bbox"])
@@ -1343,6 +1691,12 @@ def drawing_page(page, data, first):
         return page.get_textbox(tuple(v / ratio for v in (x, y, X, Y)))
 
     drawing_cells(data, first, read)
+    check(papercheck.ink_check(page) > 160, "A3 字身及图线相交检查覆盖不足")
+    print(
+        papercheck.check(
+            papercheck.pdf_segments(page), "S-01 PDF" if first else "S-02 PDF"
+        )
+    )
 
 
 def drawing_layout(ly, data):
@@ -1360,16 +1714,23 @@ def drawing_layout(ly, data):
     )
     boxes = [v for v in ly.query('LWPOLYLINE[layer=="S-FRAME"]') if v.closed]
     check(len(boxes) == 2, "CAD 图框和图标缺失")
-    for entity, (x, y, X, Y) in zip(boxes, [(30, 10, 410, 287), (310, 252, 410, 287)], strict=True):
+    for entity, (x, y, X, Y) in zip(
+        boxes, [(30, 10, 410, 287), (310, 252, 410, 287)], strict=True
+    ):
         corners = {(x, y), (x, Y), (X, y), (X, Y)}
         actual = {(round(u, 4), round(297 - v, 4)) for u, v in entity.get_points("xy")}
-        check(actual == corners and entity.dxf.lineweight == 70, ly.name + " 图框及图标线")
-    texts = [(v.dxf.align_point.x, 297 - v.dxf.align_point.y, v.dxf.text) for v in styles]
+        check(
+            actual == corners and entity.dxf.lineweight == 70, ly.name + " 图框及图标线"
+        )
+    texts = [
+        (v.dxf.align_point.x, 297 - v.dxf.align_point.y, v.dxf.text) for v in styles
+    ]
 
     def read(x, y, X, Y):
         return "".join(t for u, v, t in texts if x < u < X and y < v < Y)
 
     drawing_cells(data, first, read)
+    print(papercheck.check(papercheck.cad_segments(ly), ly.name))
 
 
 def pdfs(folder, data):
@@ -1401,7 +1762,7 @@ def pdfs(folder, data):
         BOOK: (
             210,
             297,
-            44,
+            47,
             [
                 "设计计算书",
                 "设计总结",
@@ -1419,11 +1780,16 @@ def pdfs(folder, data):
                 "N3横锚",
                 "公法线",
                 "单侧翼板",
-                "35.76",
+                "36.96",
+                "22.304",
+                f"{a['f']['widths'][-1]['plus5']:.6f}",
+                "同一荷载下的弯剪复核",
+                "单粒粒级",
+                "密筋区净距",
                 "侧焊处试拼净空",
                 "GB50162",
                 "翼缘悬臂端",
-                "十处起点",
+                "十二处起点",
                 "斜截面抗弯",
                 "钢筋展开长度",
                 "吊点负弯矩",
@@ -1435,8 +1801,8 @@ def pdfs(folder, data):
                 f"{a['c']['sb']:.2f}",
                 f"{a['s']['strong']:.2f}",
                 f"{a['w']['wq']:.2f}",
-                "36.6",
-                "27.5",
+                "37.6",
+                "28.2",
             ],
         ),
         MOMENT: (
@@ -1447,6 +1813,8 @@ def pdfs(folder, data):
                 "第2组原题",
                 "二级",
                 "翼端80",
+                "N12Φ32N22Φ25通长",
+                "N72Φ28架立筋",
                 "M-01",
                 "左支座中心",
                 "正弯矩向下",
@@ -1465,7 +1833,7 @@ def pdfs(folder, data):
                 "第2组原题",
                 "S-01",
                 "二级",
-                "Ⅱ类冻融",
+                "Ⅱ-C冻融",
                 "主梁模板及纵剖面配筋图",
                 "四分点",
                 "跨中",
@@ -1480,8 +1848,13 @@ def pdfs(folder, data):
                 "10.53888",
                 "断开u=4450～9550",
                 "双面焊",
-                "跨中36.6",
-                "四分点27.5",
+                "跨中37.6",
+                "181N8",
+                "9根",
+                "Φ6@130",
+                "31+105+2×95+74",
+                "26×80=2080",
+                "四分点28.2",
                 "原题",
             ],
         ),
@@ -1500,11 +1873,15 @@ def pdfs(folder, data):
                 "3D-WELD",
                 "4862.5",
                 "1737.5",
-                "R231",
+                "R237",
+                "109.6",
+                "16°",
+                "276.25",
+                "340、740、1140",
                 "N8钩头俯视",
                 "奇数道",
                 "偶数道",
-                "跨中第92道",
+                "跨中第91道",
                 "试拼范围",
                 "N1、N2端弯立面",
                 "N13",
@@ -1514,12 +1891,35 @@ def pdfs(folder, data):
     }
     specs[BLANK] = (500, 350, 1, ["500mm", "350mm"])
     specs[PAPER] = (210, 297, 1, ["课程设计用纸", "教师批阅"])
-    specs[PLOT] = (210, 297, 1, ["米格图手绘定位表", "M-01", "万崇文", "202401150107"])
+    specs[PLOT] = (
+        210,
+        297,
+        1,
+        [
+            "米格图手绘定位表",
+            "M-01",
+            "万崇文",
+            "202401150107",
+            "端弯半径4.4、3.1",
+            "N7距顶3.4",
+            "上弧半径均为13.7",
+            "左退5.7",
+        ],
+    )
     specs[RULERS] = (
         297,
         210,
         1,
-        ["米格图纸尺与曲线板", "弯矩竖尺", "梁高竖尺", "前段", "后段", "横向100mm", "纵向100mm", "1∶1"],
+        [
+            "米格图纸尺与曲线板",
+            "弯矩竖尺",
+            "梁高竖尺",
+            "前段",
+            "后段",
+            "横向100mm",
+            "纵向100mm",
+            "1∶1",
+        ],
     )
     for name, (width, height, count, terms) in specs.items():
         with pymupdf.open(folder / name) as pdf:
@@ -1539,7 +1939,10 @@ def pdfs(folder, data):
                     if typ != "n/a":
                         allfonts.add(ref)
                 for run in page.get_texttrace():
-                    check(all(gid != 0 and cc != 65533 for cc, gid, *_ in run["chars"]), label + " 缺字")
+                    check(
+                        all(gid != 0 and cc != 65533 for cc, gid, *_ in run["chars"]),
+                        label + " 缺字",
+                    )
                     x0, y0, x1, y1 = run["bbox"]
                     check(
                         x0 >= -1
@@ -1563,22 +1966,29 @@ def pdfs(folder, data):
                     check_rulers(page, data)
             for xref in allfonts:
                 check(len(pdf.extract_font(xref)[3]) > 0, name + " 非标准字体未嵌入")
-            expected = terms if name in (PAPER, BLANK, PLOT, RULERS) else identity + terms
+            expected = (
+                terms if name in (PAPER, BLANK, PLOT, RULERS) else identity + terms
+            )
             flat = required("".join(words), expected, name)
             if name in [PLAN, DETAIL, MOMENT, PAPER, BLANK, PLOT, RULERS]:
                 check(
-                    pdf.xref_get_key(pdf.pdf_catalog(), "ViewerPreferences/PrintScaling")[1] == "/None",
+                    pdf.xref_get_key(
+                        pdf.pdf_catalog(), "ViewerPreferences/PrintScaling"
+                    )[1]
+                    == "/None",
                     name + " 默认缩放未关闭",
                 )
                 check(
-                    "C40" not in flat and "安全等级一级" not in flat and "重要性等级一级" not in flat,
+                    "C40" not in flat
+                    and "安全等级一级" not in flat
+                    and "重要性等级一级" not in flat,
                     name + " 存在改题数据",
                 )
             if name == BOOK:
                 toc = pdf.get_toc()
                 mesh = a["det"]["deck"]
                 required(
-                    words[38],
+                    words[41],
                     [
                         "合模前检查翼板钢筋网",
                         f"N11最少{mesh['count']}根",
@@ -1587,37 +1997,46 @@ def pdfs(folder, data):
                         f"{mesh['area']:.2f}",
                         f"{mesh['rho']:.3f}",
                     ],
-                    "第 39 页翼板检查",
+                    "第 42 页翼板检查",
                 )
                 probe = a["spatial"]["probe"]
                 required(
-                    words[39],
+                    words[42],
                     [
                         "腹板中线试插与浇筑",
                         "3D-PROBE",
                         f"全梁{len(probe['axes'])}处",
                         f"最小单侧净隙{probe['clear']:.2f}",
-                        f"最大间隔{probe['step']}",
+                        f"最大步距{probe['step']}",
                     ],
-                    "第 40 页试插",
+                    "第 43 页试插",
                 )
                 required(
                     words[0],
                     identity
-                    + ["交通学院", "道路桥梁与渡河工程2401班", "罗颖", "第二组", "二级", "100年"],
+                    + [
+                        "交通学院",
+                        "土木与环境工程学院",
+                        "道路桥梁与渡河工程2401班",
+                        "罗颖",
+                        "第二组",
+                        "二级",
+                        "100年",
+                    ],
                     "封面",
                 )
                 for i, topic in [
                     (2, "课程设计B任务书"),
                     (5, "课程设计B指导书"),
                     (7, "设计依据与适用条件"),
-                    (42, "设计总结"),
-                    (43, "参考文献与条文索引"),
+                    (45, "设计总结"),
+                    (46, "参考文献与条文索引"),
                 ]:
                     required(words[i], [topic], f"计算书第 {i + 1} 页")
                 links = pdf[1].get_links()
                 check(
-                    Counter(link.get("page") for link in links) == Counter(t[2] - 1 for t in toc[1:])
+                    Counter(link.get("page") for link in links)
+                    == Counter(t[2] - 1 for t in toc[1:])
                     and len(links) >= 55,
                     "目录跳转未对应书签",
                 )
@@ -1630,7 +2049,8 @@ def pdfs(folder, data):
                 check(
                     len(refs) == 6
                     and all(
-                        u.startswith("https://xxgk.mot.gov.cn/") and u.endswith(".pdf") for u in refs
+                        u.startswith("https://xxgk.mot.gov.cn/") and u.endswith(".pdf")
+                        for u in refs
                     ),
                     "交通运输部条文来源缺失",
                 )
@@ -1641,9 +2061,19 @@ def pdfs(folder, data):
                     f"{steel['by']['HRB400']:.2f}",
                 ]
                 for row in steel["rows"]:
-                    length = f"{row['length'] / 1000:.4f}" if name == PLAN else f"{row['length']:.1f}"
+                    length = (
+                        f"{row['length'] / 1000:.4f}"
+                        if name == PLAN
+                        else f"{row['length']:.1f}"
+                    )
                     amounts.extend(
-                        [row["id"], row["name"], length, f"{row['lm']:.3f}", f"{row['kg']:.2f}"]
+                        [
+                            row["id"],
+                            row["name"],
+                            length,
+                            f"{row['lm']:.3f}",
+                            f"{row['kg']:.2f}",
+                        ]
                     )
                 required(flat, amounts, name + " 明细表")
     for tag in FIGURES:
@@ -1652,7 +2082,7 @@ def pdfs(folder, data):
             required(pdf[0].get_text(), [], tag)
     check_steps(folder, data)
     print(
-        "文档回读通过。评分表 1 页、计算书 44 页、13 幅插图、四开米格图、A3 主图及详图、4 张手绘辅助和交互分步图。"
+        "文档回读通过。评分表 1 页、计算书 47 页、14 幅插图、四开米格图、A3 主图及详图、4 张手绘辅助和交互分步图。"
     )
 
 
@@ -1665,7 +2095,7 @@ def verify_access(doc, data, bars, welds):
     rods = model.query('LINE[layer=="3D-PROBE"]')
     probe = data["A"]["spatial"]["probe"]
     expected = dict(enumerate(probe["axes"], 1))
-    check(len(rods) == len(expected) == 210, "试插量规坐标缺漏")
+    check(len(rods) == len(expected) == 212, "试插量规坐标缺漏")
     # 各接触线按 TBEAM 外扩，坐标系 (X,Y,Z) -> (u,y,z)。
     boxes = []
     for segment in welds:
@@ -1678,19 +2108,26 @@ def verify_access(doc, data, bars, welds):
     for rod in rods:
         check(rod.has_xdata("TBEAM"), "试插量规未附规格")
         i, diam, allowance = [tag.value for tag in rod.get_xdata("TBEAM")]
-        check(i in expected and (diam, allowance) == (20, 2.5), "试插量规编号重复或规格错误")
+        check(
+            i in expected and (diam, allowance) == (20, 2.5),
+            "试插量规编号重复或规格错误",
+        )
         x = expected.pop(i)
         a, b = rod.dxf.start, rod.dxf.end
         check(
             m.dist(a, (x, 5600, 1500)) < 1e-6 and m.dist(b, (x, 5600, 50)) < 1e-6,
             "试插量规偏位或深度不符",
         )
-        path = spatial.Tree([(a.x, 1500 - a.z, a.y - 5600), (b.x, 1500 - b.z, b.y - 5600)])
+        path = spatial.Tree(
+            [(a.x, 1500 - a.z, a.y - 5600), (b.x, 1500 - b.z, b.y - 5600)]
+        )
         # 中线距离扣量规和钢筋的半径。当前最小值只作包围盒剪枝。
         for _, _, radius, tree in bars:
             limit = (worst + radius + diam / 2) ** 2
             if path.gap2(tree) < limit:
-                worst = min(worst, m.sqrt(path.closest(tree, limit)) - radius - diam / 2)
+                worst = min(
+                    worst, m.sqrt(path.closest(tree, limit)) - radius - diam / 2
+                )
         for box in boxes:
             worst = min(worst, m.sqrt(spatial.box_gap2(path.box, box)) - diam / 2)
     check(not expected, "试插量规编号缺漏")
@@ -1709,13 +2146,17 @@ def verify_model(doc, data):
     check(doc.layout_names() == ["Model", "S-01 A3", "S-02 A3"], "布局名称变化")
     check(doc.dimstyles.get("TBEAM_MM").dxf.dimlfac == 1, "标注比例不正确")
     dims = []
-    for ly, target in zip(doc.layouts, [8, 39, 14]):
+    for ly, target in zip(doc.layouts, [10, 37, 14]):
         values = []
         for entity in ly.query("DIMENSION"):
             check(entity.dxf.dimstyle == "TBEAM_MM", "错误标注样式")
-            values.append(round(entity.get_measurement() * entity.override().get("dimlfac"), 3))
+            values.append(
+                round(entity.get_measurement() * entity.override().get("dimlfac"), 3)
+            )
         dims.append(values)
-        check(len(values) == target and min(values) > 0, ly.name + " 缺少尺寸或有零尺寸")
+        check(
+            len(values) == target and min(values) > 0, ly.name + " 缺少尺寸或有零尺寸"
+        )
         if ly.name != "Model":
             props = ly.dxf_layout.dxf
             check(
@@ -1732,26 +2173,61 @@ def verify_model(doc, data):
             styles = ly.query("TEXT")
             text = "".join(e.dxf.text for e in styles)
             required(
-                text, ["万崇文", "交通学院", "C35", "202401150107", ly.name[:4], "第2组原题"], ly.name
+                text,
+                ["万崇文", "交通学院", "C35", "202401150107", ly.name[:4], "第2组原题"],
+                ly.name,
             )
             drawing_layout(ly, data)
             check(not ly.query("IMAGE WIPEOUT"), "不允许外部光栅或遮罩依赖")
     check({19600, 19960, 2100, 15000}.issubset(dims[0]), "模型空间实际尺寸")
     check(
-        {9980, 9800, 180, 1500, 200, 80, 160, 78, 1344.95, 894.85, 934.2, 914.2, 5711.8}.issubset(
-            dims[1]
-        ),
+        {
+            9980,
+            9800,
+            180,
+            1500,
+            200,
+            80,
+            160,
+            78.5,
+            60.75,
+            53.5,
+            1346.65,
+            890.85,
+            934.2,
+            914.2,
+            5714.1,
+            1235.1,
+            1406,
+            124,
+            400,
+            2080,
+            7500,
+        }.issubset(dims[1]),
         "主图尺寸比例",
     )
-    check({82, 92, 125.7, 180, 480, 231, 711, 270, 123}.issubset(dims[2]), "详图尺寸比例")
+    check(
+        {86, 79, 111.1, 180, 480, 237, 717, 276.25, 124, 53.5}.issubset(dims[2]),
+        "详图尺寸比例",
+    )
     welds = model.query('LINE[layer=="3D-WELD"]')
     references = weld_axes(data["g"])
-    check(len(welds) == len(references) == 200, "双面侧焊接触线缺漏")
+    check(len(welds) == len(references) == 212, "双面侧焊接触线缺漏")
     for segment in welds:
         check(segment.has_xdata("TBEAM"), "焊位未附编号")
         kind, pair, sides, *pad = [t.value for t in segment.get_xdata("TBEAM")]
         check(sides == 2, "侧焊须双面")
-        check(pad == ([11, 14, 0] if pair == "N3/N13" else [0, 14, 18]), pair + " 试拼范围与 S-02 不符")
+        check(
+            pad
+            == (
+                [14, 0, 18]
+                if kind == "V"
+                else [11, 14, 0]
+                if pair == "N3/N13"
+                else [0, 14, 18]
+            ),
+            pair + " 试拼范围与 S-02 不符",
+        )
         match = next(
             (
                 j
@@ -1767,7 +2243,9 @@ def verify_model(doc, data):
         references.pop(match)
     check(not references, "CAD 焊位缺漏")
     rows = data["g"]["steel"]["rows"]
-    expected = {("N" + str(i), str(key)): pts for i, key, _, pts in spatial.paths(2.5, True)}
+    expected = {
+        ("N" + str(i), str(key)): pts for i, key, _, pts in spatial.paths(2.5, True)
+    }
     counts = Counter()
     # 从落盘模型读取坐标，逐根核对实际弦长、直径、首尾和转折点。
     trees = []
@@ -1785,20 +2263,21 @@ def verify_model(doc, data):
         counts[name] += 1
         pts = [(p.x, 1500 - p.z, p.y - 5600) for p in e.points()]
         check(
-            len(pts) == len(axis) and max(m.dist(p, q) for p, q in zip(pts, axis)) < 1e-6,
+            len(pts) == len(axis)
+            and max(m.dist(p, q) for p, q in zip(pts, axis)) < 1e-6,
             name + " 三维放样点与轴线冲突",
         )
         if i == 8:
             # 用顶钩弯角与尾长解析反算自由端，独立于生成 POLYLINE 的分段过程。
             pos = float(key)
             bent = 1 if ties.index(pos) % 2 == 0 else -1
-            projection = 22.5 + (22.5 + 48) / m.sqrt(2)
+            projection = 22.75 + (22.75 + 48) / m.sqrt(2)
             for side, pt in ((-1, pts[0]), (1, pts[-1])):
-                yaw = m.radians(18 if side == bent else 0)
+                yaw = m.radians(16 if side == bent else 0)
                 want = (
                     pos + (1 if pos <= H else -1) * projection * m.sin(yaw),
-                    82 + (48 - 22.5) / m.sqrt(2),
-                    side * (61.5 - projection * m.cos(yaw)),
+                    86 + (48 - 22.75) / m.sqrt(2),
+                    side * (62 - projection * m.cos(yaw)),
                 )
                 check(m.dist(pt, want) < 1e-6, f"N8 箍筋 {key} 偏转侧或钩尾坐标不符")
         chord = m.fsum(m.dist(p, q) for p, q in pairwise(pts))
@@ -1810,7 +2289,9 @@ def verify_model(doc, data):
                 pts[index] = (u, y + diam / 2, z)
         trees.append((name, key, diam / 2, spatial.Tree(pts)))
     check(
-        counts == Counter({r["id"]: r["num"] for r in rows}) and not expected and len(trees) == 448,
+        counts == Counter({r["id"]: r["num"] for r in rows})
+        and not expected
+        and len(trees) == 462,
         "模型各编号根数错误",
     )
     for (i, k, a, x), (j, h, b, y) in combinations(trees, 2):
@@ -1829,10 +2310,16 @@ def verify_model(doc, data):
         for p, q in pairwise(pts):
             v = p[2]
             length += m.dist(p[:2], q[:2]) * (m.atan(v) * (1 + v * v) / v if v else 1)
-        target = r["length"] if r["id"] != "N3" else r["length"] - 2 * (480 + 231 * (m.pi / 2 - 1))
+        target = (
+            r["length"]
+            if r["id"] != "N3"
+            else r["length"] - 2 * (480 + 237 * (m.pi / 2 - 1))
+        )
         near(length, target, "模型纵向投影长 " + r["id"])
-    print("CAD 回读通过。448 根放样轴线、200 处双面焊、61 个原生尺寸、双布局与放样净空均已核对。")
-    print(f"210 处量规轴线已回读，计入焊位外包后的最小单侧净隙为 {measured:.2f} mm。")
+    print(
+        "CAD 回读通过。462 根放样轴线、212 处双面焊、61 个原生尺寸、双布局与放样净空均已核对。"
+    )
+    print(f"212 处量规轴线已回读，计入焊位外包后的最小单侧净隙为 {measured:.2f} mm。")
 
 
 def cad(folder, data):
@@ -1847,7 +2334,9 @@ def cad(folder, data):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     mode = p.add_mutually_exclusive_group()
-    mode.add_argument("--numbers", action="store_true", help="只核对计算结果，无第三方依赖")
+    mode.add_argument(
+        "--numbers", action="store_true", help="只核对计算结果，无第三方依赖"
+    )
     mode.add_argument("--zip", type=Path, help="同时比较指定压缩包")
     args = p.parse_args()
     data = read_data()

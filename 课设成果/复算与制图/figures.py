@@ -73,8 +73,8 @@ def section():
     s.cl(37.5, 10, 66)
     for z in [-1, 1]:
         for y, od in zip(d.Y, [d.OD[q] for q in d.D]):
-            s.circle(37.5 + z * 39 / 30, 13 + y / 30, od / 60, 0.10, BL, BL)
-        s.circle(37.5 + z * 39 / 30, 13 + d.top / 30, 0.55, 0.1, BL, BL)
+            s.circle(37.5 + z * d.z / 30, 13 + y / 30, od / 60, 0.10, BL, BL)
+        s.circle(37.5 + z * d.z / 30, 13 + d.top / 30, 0.55, 0.1, BL, BL)
     s.lead((72.4, 15.6), (63, 24.5), 51, "端厚 80", 2.8, "r", BL)
     s.lead((35.8, 59), (23.5, 53), 5, "两片骨架", 2.8, "r", BL)
     s.lead((40.7, 62), (48, 57), 65, "腹板 200", 2.8)
@@ -90,18 +90,20 @@ def section():
         return cx + z / 5.3
 
     s.poly([(X(-100), 10), (X(-100), 61), (X(100), 61), (X(100), 10)], 0.28, K)
-    s.cl(cx, 8, 65)
+    s.cl(cx, 8, 62)
     s.poly(
-        [(X(-d.leg), 13)] + [(X(z), Y(y)) for u, y, z in hoop(0) if y > 1000] + [(X(d.leg), 13)], 1.4, CY
+        [(X(-d.leg), 13)] + [(X(z), Y(y)) for u, y, z in hoop(0) if y > 1000] + [(X(d.leg), 13)],
+        1.4,
+        CY,
     )
     for i, (y, diam) in enumerate(zip(d.Y, d.D), 1):
         for sign in [-1, 1]:
-            s.circle(X(39 * sign), Y(y), d.OD[diam] / 10.6, 0.18, BL, BL)
-        s.line(X(39 + d.OD[diam] / 2), Y(y), 142, Y(y), 0.15, ST)
+            s.circle(X(d.z * sign), Y(y), d.OD[diam] / 10.6, 0.18, BL, BL)
+        s.line(X(d.z + d.OD[diam] / 2), Y(y), 142, Y(y), 0.15, ST)
         s.text(144, Y(y), f"N{i}    2Φ{diam}", 2.85, "l", K)
-    s.dy(Y(d.Y[0]), 61, 93, X(-100), "52", 2.7)
-    s.dx(X(-39), X(39), 9, Y(d.Y[-1]) - 3.5, "78", 2.65)
-    s.text(cx, 65, "两列最小净距 42.2", 2.75, col=BL)
+    s.dy(Y(d.Y[0]), 61, 93, X(-100), "53.5", 2.7)
+    s.dx(X(-d.z), X(d.z), 9, Y(d.Y[-1]) - 3.5, "78.5", 2.65)
+    s.text(cx, 65, "两列最小净距 42.7", 2.75, col=BL)
     s.finish()
 
 
@@ -132,7 +134,14 @@ def shear():
         s.line(x, 4, x + 9, 4, 0.45, col, dash)
         s.text(x + 11, 4, lab, 2.75, "l", col)
     for x, zone in [(1160, l), (7050, r)]:
-        s.text(X(x), Y(zone["cap"]) - 3.3, f"φ8@{zone['sv']}   {zone['cap']:.1f}", 2.68, col=K, bg=True)
+        s.text(
+            X(x),
+            Y(zone["cap"]) - 3.3,
+            f"按 {zone['sv']} 计   {zone['cap']:.1f}",
+            2.68,
+            col=K,
+            bg=True,
+        )
     s.line(X(2300), Y(530), X(2300), 54, 0.25, ST, (3, 1, 0.7, 1))
     # 按 5.2.13 以水平分割线给直线剪力包络分配弯起钢筋。
     sh = A["s"]
@@ -190,10 +199,10 @@ def anchor():
     s.line(X(d.u13), Z(-765), X(d.u13), Z(765), 0.76, RED)
     for side in [-1, 1]:
         pts = main(3, side)
-        s.poly([(X(u), Z(z)) for u, y, z in pts[:92]] + [(X(540), Z(39 * side))], 0.85, BL)
+        s.poly([(X(u), Z(z)) for u, y, z in pts[:92]] + [(X(540), Z(d.z * side))], 0.85, BL)
     s.lead((X(d.u13), Z(445)), (12, 12), 2, "N13", 2.55, "r", RED)
     s.lead((21, Z(610)), (30, 10), 49, "横直段 480", 2.65, col=BL)
-    s.lead((X(352), Z(-39)), (62, 40), 76, "2Φ22", 2.8, col=BL)
+    s.lead((X(352), Z(-d.z)), (62, 40), 76, "2Φ22", 2.8, col=BL)
     s.text(31, 47, "u = 0", 2.75, "l", MUT)
     s.text(77, 23, "向跨中", 2.58, "r", MUT)
     s.line(65, 26, 77, 26, 0.2, MUT)
@@ -201,18 +210,18 @@ def anchor():
     s.line(83, 1, 83, 53, 0.15, LT)
     # 真形局部，水平方向沿斜直段，纵向为 z
     ox, oy, k = 103, 46, 20
-    r = 231 / k
-    s.poly([(ox, oy - 711 / k)] + seq(ox + r, oy - r, r, 180, 90) + [(159, oy)], 0.85, BL)
+    r = d.bends[0]["R"] / k
+    s.poly([(ox, oy - 717 / k)] + seq(ox + r, oy - r, r, 180, 90) + [(159, oy)], 0.85, BL)
     s.poly([(ox, oy - r), (ox, oy), (ox + r, oy)], 0.15, ST)
     s.line(ox + r, oy - r, ox + r - r / sqrt(2), oy - r + r / sqrt(2), 0.18, MUT)
     s.arrow(ox + r - r / sqrt(2), oy - r + r / sqrt(2), 135, 1.7)
-    s.dx(ox, ox + r, 50.8, oy, "231", 2.65)
-    s.dy(oy - 711 / k, oy - r, 96, ox, "480", 2.75)
+    s.dx(ox, ox + r, 50.8, oy, "237", 2.65)
+    s.dy(oy - 717 / k, oy - r, 96, ox, "480", 2.75)
     s.circle(ox, oy - r, 0.65, 0.2, RED, RED)
     s.circle(ox + r, oy, 0.65, 0.2, RED, RED)
     s.text(107, oy - r - 1, "Q", 3, col=RED)
     s.text(116, 42.7, "P", 3, col=RED)
-    s.text(127, 34.5, "R = 231", 2.85, col=BL)
+    s.text(127, 34.5, "R = 237", 2.85, col=BL)
     s.text(157, 42, "45° 斜直段", 2.75, "r", BL)
     s.text(161, 14, "两翼各一根，左右镜像", 2.73, "r", K)
     s.text(161, 21, "P 至 Q 为 90° 空间转弯", 2.73, "r", K)
@@ -232,7 +241,7 @@ def inclined():
     for i in range(1, 5):
         ps = main(i)
         s.poly(
-            [(X(1620), Y(d.Y[i - 1] if i != 4 else 735.7))]
+            [(X(1620), Y(d.Y[i - 1] if i != 4 else d.upper + 620))]
             + [(X(u), Y(y)) for u, y, z in ps if 1620 < u < 3420]
             + [(X(3420), Y(d.Y[i - 1]))],
             0.43,
@@ -366,13 +375,13 @@ def projection():
     X = lambda u: x0 + u / 28
     Y = lambda y: 4 + y / 37
     s.rect(x0, 4, 142, 1500 / 37, 0.24, ST, fill=FILL)
-    t = A["s"]["checks"][0]
+    t = next(q for q in A["s"]["checks"] if q["s"] == 750)
     for i in range(1, 7):
         pts = main(i)
         vs = [(X(u), Y(y)) for u, y, z in pts if 0 <= u < 3970]
         if i < 3:
             vs = [(x0, Y(d.Y[i - 1]))]
-        vs.append((150, Y(d.Y[i - 1] if i != 6 else 115.7 + 3970 - 2920)))
+        vs.append((150, Y(d.Y[i - 1] if i != 6 else d.upper + 3970 - 2920)))
         s.poly(vs, 0.41, BL)
     s.line(X(t["s"]), Y(A["f"]["sec"][0]["h0"]), X(t["t"]), Y(0), 0.58, RED)
     for u in (t["s"], t["t"]):
@@ -415,7 +424,7 @@ def stress():
     )
     for sign in (-1, 1):
         for i, y in enumerate(d.Y):
-            s.circle(X(sign * 39), Y(y), d.OD[d.D[i]] / 64, 0.10, BL, BL)
+            s.circle(X(sign * d.z), Y(y), d.OD[d.D[i]] / 64, 0.10, BL, BL)
     s.dy(Y(0), Y(x), 2.5, 5, "x0", 2.60, side=1)
     s.line(10, Y(x), 154, Y(x), 0.15, ST, (3, 1, 0.6, 1))
     s.text(66, Y(x) + 3.7, "中性轴", 2.8, "r", MUT)
@@ -445,16 +454,24 @@ def clearance():
     Z = lambda z: 54 - z * 0.32
     # 竖肢在俯视图上投为一点，弯起钢筋的投影为椭圆弧。
     arm = [(X(u), Z(z)) for u, y, z in main(3, 1, 0.5) if z < 133 and u < 185]
-    arm.append((X(222), Z(39)))
+    arm.append((X(222), Z(d.z)))
     s.poly(arm, 0.72, BL)
-    s.line(X(7), Z(61.5), X(230), Z(61.5), 0.18, ST, (2.8, 1, 0.5, 1))
-    for u in (60, 140, 220):
-        s.circle(X(u), Z(61.5), 1.28, 0.2, CY, CY)
-        s.text(X(u), Z(61.5) - 4.6, str(u), 2.9, col=CY, bold=True, bg=True)
+    s.line(X(7), Z(d.leg), X(230), Z(d.leg), 0.18, ST, (2.8, 1, 0.5, 1))
+    for u in (51, 146, 220):
+        s.circle(X(u), Z(d.leg), 1.28, 0.2, CY, CY)
+        s.text(
+            X(u) - (2.4 if u == r["tie"] else 0),
+            Z(d.leg) - 4.6,
+            str(u),
+            2.9,
+            col=CY,
+            bold=True,
+            bg=True,
+        )
     p = (X(r["u"]), Z(r["z"]))
-    s.line(*p, X(140), Z(d.leg), 0.44, RED)
+    s.line(*p, X(r["tie"]), Z(d.leg), 0.44, RED)
     s.circle(*p, 0.65, 0.22, RED, WHITE)
-    s.lead((X(140), Z(61.5) - 0.6), (61, 15), 79, "N8 竖肢", 2.8, "l", CY)
+    s.lead((X(r["tie"]), Z(d.leg) - 0.6), (65, 15), 80, "N8 竖肢", 2.8, "l", CY)
     s.lead(arm[4], (13, 11), 2, "N3", 2.9, "r", BL)
     s.lead(p, (43, 48), 15, "最近点", 2.8, "r", RED)
     s.text(45, 59, "箍肢位置 u / mm", 2.8, col=MUT)
@@ -473,7 +490,12 @@ def clearance():
     s.line(mid, cy + 2.2, mid, 53.2, 0.27, RED)
     s.arrow(mid, cy + 1, -90, 2.15, RED)
     s.text(
-        126, 58.3, f"净距  {r['distance']:.2f} − 12.55 − 4 = {r['gap']:.2f} mm", 3.0, col=RED, bold=True
+        126,
+        58.3,
+        f"净距  {r['distance']:.2f} − 12.55 − 4 = {r['gap']:.2f} mm",
+        3.0,
+        col=RED,
+        bold=True,
     )
     s.finish()
 
@@ -496,7 +518,9 @@ def wing():
         "#F6E1D7",
     )
     s.poly(
-        [(X(0), Y(0)), (X(outer), Y(0)), (X(outer), Y(80)), (X(100), Y(160)), (X(100), Y(223))], 0.35, K
+        [(X(0), Y(0)), (X(outer), Y(0)), (X(outer), Y(80)), (X(100), Y(160)), (X(100), Y(223))],
+        0.35,
+        K,
     )
     s.cl(X(0), 17, Y(225), 0.2, ST)
     s.dx(X(0), X(ix), 13.8, Y(0), "有效翼宽的一半  820", 2.95)
@@ -519,6 +543,57 @@ def wing():
     s.finish()
 
 
+def end_window():
+    s = fig(14, 56, "端模内竖向平行钢筋净距核对")
+    head(s, 2, 3, "梁端横切面俯视  ·  正 z 半幅")
+    X = lambda u: 7 + (u + d.a) * 0.41
+    Z = lambda z: 49 - z * 0.41
+    s.poly([(X(-d.a), Z(0)), (X(-d.a), Z(100)), (X(0), Z(100))], 0.32, K)
+    s.cl(X(0), Z(100) - 0.5, Z(0) + 1.1, 0.16, ST)
+    s.line(X(-d.a) - 1, Z(0), X(0) + 1, Z(0), 0.17, ST, (2.6, 0.9, 0.5, 0.9))
+    s.text(X(-d.a) - 3.1, 26, "端", 2.7, col=MUT)
+    s.text(X(-d.a) - 3.1, 30, "模", 2.7, col=MUT)
+    s.text(X(-d.a), 53, "−180", 2.6)
+    s.text(X(0), 53, "0", 2.6)
+    s.text(X(-60), 53, "u / mm", 2.65, col=MUT)
+    s.circle(X(-109), Z(0), 4.10, 0.22, ST)
+    s.lead((X(-109) + 3, Z(0) - 3), (56, 41), 74, "试棒 φ20", 2.66, col=ST)
+    for i, (r, u) in enumerate(zip((d.r1, d.r2), d.one_ties[:2])):
+        x, y = X(d.xc - r), Z(d.z)
+        xs, ys = X(u), Z(d.leg)
+        s.line(x, y, xs, ys, 0.52, RED)
+        s.circle(x, y, 0.41 * d.OD[d.D[i]] / 2, 0.33, BL, FILL)
+        s.circle(xs, ys, 0.41 * d.dt / 2, 0.28, CY, "#DCF0EB")
+        s.text(x, y, f"N{i + 1}", 2.92, col=BL, bold=True)
+        s.text(xs, ys - 4.05, "N8", 2.73, col=CY, bold=True)
+        s.text(xs, ys - 8.6, str(u).replace("-", "−"), 2.74, col=CY)
+    head(s, 89, 3, "竖向直段定位")
+    s.text(164, 3, "单位 mm", 2.66, "r", MUT)
+    for i, row in enumerate(
+        [
+            ("编号", "u", "z", "外径"),
+            ("N1", "−111.10", "39.25", "35.8"),
+            ("N2", "−79.00", "39.25", "28.4"),
+            ("N8-1", "−149.00", "62.00", "8.0"),
+            ("N8-2", "−44.00", "62.00", "8.0"),
+        ]
+    ):
+        y = 10.4 + i * 7.65
+        s.line(89, y + 3.6, 164, y + 3.6, 0.17, LT)
+        for j, t in enumerate(row):
+            s.text(
+                [90, 122, 144, 163][j],
+                y,
+                t,
+                2.91,
+                "r" if j else "l",
+                col=ST if not i else BL if i < 3 else CY,
+                bold=not i,
+            )
+    s.text(126.5, 50.8, "红线沿两竖肢轴心连线量取净距", 2.74, col=RED)
+    s.finish()
+
+
 def build():
     for fn in (
         geometry,
@@ -534,6 +609,7 @@ def build():
         stress,
         clearance,
         wing,
+        end_window,
     ):
         fn()
 

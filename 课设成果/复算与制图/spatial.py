@@ -21,7 +21,7 @@ def main(i, side=1, step=1.0, full=False):
             180, 90, lambda t: (d.xc + r * cos(t), d.yc + r * sin(t), z), step
         )
     elif i == 7:
-        left = [(34 - d.a, d.top, z)]
+        left = [(29 - d.a, d.top, z)]
     else:
         k = d.bends[i - 3]
         r, y, yt = k["R"], k["y"], k["yt"]
@@ -42,7 +42,9 @@ def main(i, side=1, step=1.0, full=False):
                 -90, -45, lambda t: (k["U"] - k["cut"] + r * cos(t), yt + r + r * sin(t), z), step
             )
         left += arc(135, 90, lambda t: (k["T"] + r * cos(t), y - r + r * sin(t), z), step)
-    return left + ([(d.L - u, y, z) for u, y, z in reversed(left)] if full else [(d.H, *left[-1][1:])])
+    return left + (
+        [(d.L - u, y, z) for u, y, z in reversed(left)] if full else [(d.H, *left[-1][1:])]
+    )
 
 
 def hoop(u, step=1.0):
@@ -80,12 +82,17 @@ def paths(step=1.0, full=False):
         yield 8, u, d.dt, hoop(u, step)
     for s in [-1, 1]:
         for y in d.side_y:
-            yield 9, s * y, d.OD[6], [(u, y, s * d.zs(6)) for u in [30 - d.a, extent]]
+            yield (
+                9,
+                s * y,
+                d.OD[6],
+                [(u, y, s * d.zs(6)) for u in [27 - d.a, extent + (3 if full else 0)]],
+            )
         for y in d.extra_y:
-            pts = [(u, y, s * d.zs(8)) for u in [30 - d.a, d.endshort]]
-            yield 10, s * y, d.OD[8], pts
+            pts = [(u, y, s * d.zs(6)) for u in [27 - d.a, d.endshort]]
+            yield 10, s * y, d.OD[6], pts
             if full:
-                yield 10, s * (y + d.h), d.OD[8], [(d.L - u, y, z) for u, y, z in pts]
+                yield 10, s * (y + d.h), d.OD[6], [(d.L - u, y, z) for u, y, z in pts]
         for z in d.wing_z:
             yield 12, s * z, d.OD[8], [(u, d.ydeck, s * z) for u in [30 - d.a, extent]]
     for u in d.wing_x:
@@ -174,7 +181,7 @@ def conc_dist(y, z, edge):
 
 
 def upper_gap():
-    """按真实空间圆弧核对 N3 与 u=140 的竖箍肢。投影相切条件给出最短公法线。"""
+    """按真实空间圆弧核对 N3 与 u=146 的竖箍肢。投影相切条件给出最短公法线。"""
     r = d.bends[0]["R"]
     u8 = min(d.one_ties, key=lambda x: abs(x - r / sqrt(2)))
     lo, hi = 0, pi / 2
@@ -247,7 +254,7 @@ def weld_space(step=0.5):
         end = (b[0], d.h - b[2], b[1] - 5600)
         # 纵向接触槽沿 y、z 留边，横向接触槽沿 u、y 留边。
         trans = pair == "N3/N13"
-        pad = d.weld_pad(pair)
+        pad = d.weld_pad(pair, where)
         box = [(min(x, y) - v, max(x, y) + v) for x, y, v in zip(uv, end, pad)]
         boxes.append(box)
         parents = {int(n[1:]) for n in pair.split("/")}
@@ -255,7 +262,7 @@ def weld_space(step=0.5):
         if trans:
             keyname = "横锚长缝"
         else:
-            keyname = {"S": "主筋短缝", "B": "下弯长缝", "U": "上弯长缝"}[where]
+            keyname = {"V": "端肢短缝", "S": "主筋短缝", "B": "下弯长缝", "U": "上弯长缝"}[where]
         tag = None
         for i, key, r, tree in bars:
             if i in parents and (i == 13 or key * uv[2] > 0):
@@ -294,15 +301,13 @@ def probe_access():
     diameter, allowance, depth = 20, 2.5, d.h - 50
     radius = diameter / 2
     half = radius + allowance
-    # 钢筋及试拼焊缝。N3 横锚及上弧始终位于 |z| >= 39 的半空间。
+    # 钢筋及试拼焊缝。N3 横锚及上弧始终位于 |z| >= 39.25 的半空间。
     web = d.z - max(d.OD[k] for k in d.D + [d.d7]) / 2
     longitudinal = min(
-        min(abs(start[1] - 5600), abs(end[1] - 5600)) - d.weld_pad(pair)[2]
-        for _, pair, start, end in d.seam_paths()
+        min(abs(start[1] - 5600), abs(end[1] - 5600)) - d.weld_pad(pair, kind)[2]
+        for kind, pair, start, end in d.seam_paths()
     )
-    lateral = min(
-        web, longitudinal, d.zs(6) - d.OD[6] / 2, d.zs(8) - d.OD[8] / 2, min(d.wing_z) - d.OD[8] / 2
-    )
+    lateral = min(web, longitudinal, d.zs(6) - d.OD[6] / 2, min(d.wing_z) - d.OD[8] / 2)
     d.require(lateral >= half, "两片骨架间无法试插")
     # 整个钩头的最远纵向投影落在直尾端，跨中一箍偏向 +u，右半跨偏向 -u。
     offset = (d.stR + (d.stR + d.hooklen) / sqrt(2)) * sin(radians(d.yaw))

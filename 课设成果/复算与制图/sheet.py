@@ -78,18 +78,18 @@ def paper_text(t, sz):
 
 
 def pen(ly, wt):
-    """基本线宽 0.35，按 0.35 / 0.25 / 0.13 选配，另用 0.7 图框。"""
+    """纸空间仅三种线宽。外框 0.70，钢筋、剖切符号及粗线 0.35，构件轮廓和细线 0.13。"""
     if not wt:
         return 0
     if ly == "border" and wt > 0.4:
         return 0.7
-    if ly in ("axis", "hidden", "dim"):
+    if ly in ("axis", "hidden", "dim", "conc"):
         return 0.13
-    if ly in ("rebar", "slant", "mesh", "stirrup") and wt >= 0.3:
+    if ly in ("rebar", "slant", "mesh", "stirrup"):
         return 0.35
     if ly in ("section", "text") and wt > 0.3:
         return 0.35
-    return min((0.13, 0.25, 0.35), key=lambda n: abs(wt - n))
+    return 0.35 if wt >= 0.3 else 0.13
 
 
 K = "#141F29"
@@ -108,20 +108,20 @@ AUX = "#1A1A1A"
 SUB = "#333333"
 FINE = "#4D4D4D"
 LAYER = {
-    "border": ("S-FRAME", 7, "Continuous", 50),
-    "conc": ("S-CONC", 7, "Continuous", 35),
-    "hidden": ("S-HIDDEN", 8, "DASHED2", 15),
+    "border": ("S-FRAME", 7, "Continuous", 70),
+    "conc": ("S-CONC", 7, "Continuous", 13),
+    "hidden": ("S-HIDDEN", 8, "DASHED2", 13),
     "axis": ("S-AXIS", 8, "CENTER2", 13),
-    "rebar": ("S-BAR", 2, "Continuous", 50),
+    "rebar": ("S-BAR", 2, "Continuous", 35),
     "slant": ("S-DIAG", 6, "Continuous", 35),
-    "stirrup": ("S-TIES", 4, "Continuous", 18),
-    "mesh": ("S-MESH", 3, "Continuous", 18),
+    "stirrup": ("S-TIES", 4, "Continuous", 35),
+    "mesh": ("S-MESH", 3, "Continuous", 35),
     "section": ("S-SECT", 7, "Continuous", 35),
-    "dim": ("S-DIMS", 3, "Continuous", 15),
-    "text": ("S-TEXT", 7, "Continuous", 18),
-    "barref": ("S-REF", 5, "Continuous", 18),
-    "table": ("S-TABLE", 7, "Continuous", 25),
-    "line": ("S-CONC", 7, "Continuous", 30),
+    "dim": ("S-DIMS", 3, "Continuous", 13),
+    "text": ("S-TEXT", 7, "Continuous", 13),
+    "barref": ("S-REF", 5, "Continuous", 13),
+    "table": ("S-TABLE", 7, "Continuous", 13),
+    "line": ("S-CONC", 7, "Continuous", 13),
 }
 PAPER_DASH = {
     (4, 1, 0.7, 1): "TB-CENTER",
@@ -172,14 +172,18 @@ def paperdoc():
     doc = ezdxf.new("R2013", setup=True, units=EU.MM)
     # 纸空间线型用实长毫米，使中心线、隐线和短投影线印出后均能分辨。
     for key, pattern in PAPER_DASH.items():
-        doc.linetypes.add(pattern, [sum(key), *(v if i % 2 == 0 else -v for i, v in enumerate(key))])
+        doc.linetypes.add(
+            pattern, [sum(key), *(v if i % 2 == 0 else -v for i, v in enumerate(key))]
+        )
     doc.header["$MEASUREMENT"] = 1
     doc.header["$LWDISPLAY"] = 1
     doc.header["$PDMODE"] = 0
     doc.header["$LTSCALE"] = 1.0
     doc.header["$PSLTSCALE"] = 1
     doc.header["$TILEMODE"] = 0
-    doc.styles.new("CHINESE", dxfattribs={"font": Path(FS).name if FS else "simfang.ttf", "width": 0.5})
+    doc.styles.new(
+        "CHINESE", dxfattribs={"font": Path(FS).name if FS else "simfang.ttf", "width": 0.5}
+    )
     doc.styles.new("DIGITS", dxfattribs={"font": "Arial.ttf", "width": 0.69})
     doc.header["$TEXTSTYLE"] = "CHINESE"
     # 自定义毫米标注样式（dimlfac=1.0），避免 EZDXF 默认 100 倍换算导致模型标注失真。
@@ -257,7 +261,9 @@ class Sheet:
                 )
             elif dash:
                 ltype = PAPER_DASH[tuple(dash)]
-                self.lo.add_line(self.xy((x1, y1)), self.xy((x2, y2)), dxfattribs=attr(ly, wt, ltype, 1))
+                self.lo.add_line(
+                    self.xy((x1, y1)), self.xy((x2, y2)), dxfattribs=attr(ly, wt, ltype, 1)
+                )
             else:
                 self.lo.add_line(
                     self.xy((x1, y1)), self.xy((x2, y2)), dxfattribs=attr(ly, wt, "Continuous")
@@ -283,7 +289,9 @@ class Sheet:
         p.drawPath(path, stroke=int(wt > 0), fill=int(bool(fill)))
         if self.lo is not None:
             if wt:
-                self.lo.add_lwpolyline([self.xy(v) for v in pts], close=close, dxfattribs=attr(ly, wt))
+                self.lo.add_lwpolyline(
+                    [self.xy(v) for v in pts], close=close, dxfattribs=attr(ly, wt)
+                )
             if dxf_fill and fill and fill not in (FILL, WHITE):
                 ha = self.lo.add_hatch(color=256, dxfattribs=attr(ly, 0.13))
                 ha.paths.add_polyline_path([self.xy(v) for v in pts], is_closed=True)
@@ -490,6 +498,7 @@ class Sheet:
         dec=0,
         col=AUX,
         k=1.0,
+        shared_right=False,
     ):
         """工程黑白水平尺寸标注：PDF 绘矢量尺寸，DXF 写关联 DIMENSION 实体。"""
         sz = 2.5
@@ -510,7 +519,8 @@ class Sheet:
         if outside or span < 4.2 * k:
             p.line(x1 - 2.2 * k, self.h - y, x2 + 2.2 * k, self.h - y)
             self.arrow(x1, y, 0, 1.45 * k, SUB, dxf=False)
-            self.arrow(x2, y, 180, 1.45 * k, SUB, dxf=False)
+            if not shared_right:
+                self.arrow(x2, y, 180, 1.45 * k, SUB, dxf=False)
         else:
             p.line(x1, self.h - y, x2, self.h - y)
             asz = min(1.8 * k, span * 0.22)
@@ -671,13 +681,25 @@ class Sheet:
         """GB/T 50001 对称符号：在对称轴上下两端绘平行短细线。"""
         for yy in (y_top, y_bot):
             for dy in (-0.6 * k, 0.6 * k):
-                self.line(x - 1.8 * k, yy + dy, x + 1.8 * k, yy + dy, 0.15 * min(1.3, k), AUX, ly="axis")
+                self.line(
+                    x - 1.8 * k, yy + dy, x + 1.8 * k, yy + dy, 0.15 * min(1.3, k), AUX, ly="axis"
+                )
 
     def cut_mark(self, x, y_top, y_bot, lbl, direction=1, *, bot_clear=0.0):
         """断面位置在上下缘外用一对粗短线和数字标识。"""
-        for y1, y2 in ((y_top - 4.4, y_top - 0.8), (y_bot + 0.8 + bot_clear, y_bot + 4.4 + bot_clear)):
+        for y1, y2 in (
+            (y_top - 4.4, y_top - 0.8),
+            (y_bot + 0.8 + bot_clear, y_bot + 4.4 + bot_clear),
+        ):
             self.line(x, y1, x, y2, 0.5, INK, ly="section")
-            self.text(x + 2.2 * direction, (y1 + y2) / 2, lbl, 2.5, col=INK, ly="section")
+            self.text(
+                x + (2.2 if direction > 0 else 3.45) * direction,
+                (y1 + y2) / 2,
+                lbl,
+                2.5,
+                col=INK,
+                ly="section",
+            )
 
     def pin(self, x, y, s=1.0, col=K):
         self.poly(
@@ -689,9 +711,9 @@ class Sheet:
             WHITE,
             dxf_fill=False,
         )
-        self.line(x - 2.8 * s, y + 3.3 * s, x + 2.8 * s, y + 3.3 * s, 0.18, col, ly="dim")
-        for j in [-2, -0.7, 0.6, 1.9]:
-            self.line(x + j * s, y + 3.3 * s, x + (j - 0.85) * s, y + 4.1 * s, 0.13, col, ly="dim")
+        self.line(x - 2.8 * s, y + 4.0 * s, x + 2.8 * s, y + 4.0 * s, 0.18, col, ly="dim")
+        for j in [-2, -0.5, 1, 2.5]:
+            self.line(x + j * s, y + 4.0 * s, x + (j - 0.85) * s, y + 4.95 * s, 0.13, col, ly="dim")
 
     def cl(self, x, y1, y2, wt=0.14, col=MUT):
         self.line(x, y1, x, y2, wt, col, (4, 1, 0.7, 1), "axis")
@@ -699,7 +721,14 @@ class Sheet:
     def zigzag(self, x, y1, y2, col=K):
         ym = (y1 + y2) / 2
         self.poly(
-            [(x, y1), (x, ym - 2.2), (x + 1.1, ym - 0.85), (x - 1.1, ym + 0.85), (x, ym + 2.2), (x, y2)],
+            [
+                (x, y1),
+                (x, ym - 2.2),
+                (x + 1.1, ym - 0.85),
+                (x - 1.1, ym + 0.85),
+                (x, ym + 2.2),
+                (x, y2),
+            ],
             0.20,
             col,
             "dim",
@@ -709,6 +738,9 @@ class Sheet:
 
 def seq(cx, cy, r, a0, a1, m=24):
     return [
-        (cx + r * cos(radians(a0 + (a1 - a0) * j / m)), cy + r * sin(radians(a0 + (a1 - a0) * j / m)))
+        (
+            cx + r * cos(radians(a0 + (a1 - a0) * j / m)),
+            cy + r * sin(radians(a0 + (a1 - a0) * j / m)),
+        )
         for j in range(m + 1)
     ]

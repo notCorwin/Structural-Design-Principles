@@ -85,16 +85,20 @@ def beam_picture(s, axial):
         yu, yb = TOP + r["yt"] / SCALE, TOP + r["y"] / SCALE
         if r["i"] != 3:
             s.line(X(r["U"] - r["cut"]), yu, X(r["U"]), yu, 0.17, MUT, (1.1, 0.75))
-            s.line(X(r["U"]), yu, X(r["Ta"]), yu + (r["Ta"] - r["U"]) / SCALE, 0.17, MUT, (1.1, 0.75))
+            s.line(
+                X(r["U"]), yu, X(r["Ta"]), yu + (r["Ta"] - r["U"]) / SCALE, 0.17, MUT, (1.1, 0.75)
+            )
         s.line(X(r["Tb"]), yb - (r["B"] - r["Tb"]) / SCALE, X(r["B"]), yb, 0.18, MUT, (1.1, 0.75))
         s.line(X(r["B"]), yb, X(r["T"]), yb, 0.18, MUT, (1.1, 0.75))
     for i in range(1, 8):
         axial(s, i, ORIGIN, TOP, SCALE, wt=0.50 if i != 7 else 0.34, col=DK if i != 7 else ST)
-    s.text(313, TOP + 10.8, "N7    2Φ28    架立筋", 3.55, col=K, bg=True)
+    s.text(313, TOP + 10.8, f"N7    2Φ{d.d7}    架立筋", 3.55, col=K, bg=True)
     s.line(295, TOP + 10.8, 287, TOP + 10.8, 0.2, K)
     s.line(287, TOP + 10.8, 281, TOP + d.top / SCALE, 0.2, K)
-    s.text(315, TOP + 43, "N1    2Φ32       N2    2Φ28     通长", 3.65, col=DK, bg=True)
-    s.text(315, TOP + 49.6, "两片焊接骨架，底筋自下而上编号", 3.32, col=MUT, bg=True)
+    s.text(
+        315, TOP + 39.5, f"N1    2Φ{d.D[0]}       N2    2Φ{d.D[1]}     通长", 3.65, col=DK, bg=True
+    )
+    s.text(315, TOP + 46.5, "两片焊接骨架，底筋自下而上编号", 3.32, col=MUT, bg=True)
     for r in d.bends:
         i = r["i"]
         yu, yb = TOP + r["yt"] / SCALE, TOP + r["y"] / SCALE
@@ -148,8 +152,10 @@ def lower_axes(s, levels, peak):
         s.line(lo, y, 431, y, 0.19, ST, (4.4, 1.5))
         s.text(435, y, f"{r['Mu']:.2f}", 3.72, "l", DK, True, bg=True)
         s.text(458, y, f"N1～N{r['k']}    {2 * r['k']} 根", 3.32, "l", DK, bg=True)
-    s.line(end, Y(peak), 431, Y(peak), 0.35, BL)
-    s.text(435, Y(peak), f"{peak:.2f}    跨中弯矩", 3.62, "l", BL, True, bg=True)
+    # 需求与第五排抗力接近，通过折线引出需求值，保留两条真实标高。
+    tag_y = Y(peak) - 5.5 if min(abs(Y(peak) - Y(t["Mu"])) for t in levels) < 6 else Y(peak)
+    s.poly([(end, Y(peak)), (425, Y(peak)), (431, tag_y), (434, tag_y)], 0.35, BL)
+    s.text(435, tag_y, f"{peak:.2f}    跨中弯矩", 3.62, "l", BL, True, bg=True)
 
 
 def resistance(s, levels):
@@ -168,10 +174,14 @@ def resistance(s, levels):
         c = k % 2 == 0
         letter = "C" if c else "B"
         mark(s, letter, x, y)
-        s.text(x - 1.8, y + (-3.9 if c else 3.9), letter + str(k // 2 + 3), 3.3, "r", DK, True, bg=True)
+        s.text(
+            x - 1.8, y + (-3.9 if c else 3.9), letter + str(k // 2 + 3), 3.3, "r", DK, True, bg=True
+        )
     x = X(3900)
     t = d.bends[-1]
-    y = Y(levels[3]["Mu"] + (levels[4]["Mu"] - levels[3]["Mu"]) * (3900 - t["C"]) / (t["B"] - t["C"]))
+    y = Y(
+        levels[3]["Mu"] + (levels[4]["Mu"] - levels[3]["Mu"]) * (3900 - t["C"]) / (t["B"] - t["C"])
+    )
     s.text(105, 286, "抵抗弯矩图", 4.35, col=DK, bold=True, bg=True)
     s.line(119, 286, x, y, 0.24, DK)
     s.arrow(x, y, degrees(atan2(y - 286, x - 119)), 3.1, DK)
@@ -207,7 +217,11 @@ def key_and_notes(s):
         mark(s, tag, 437, y)
         s.text(442, y, f"{tag}    {title}", 3.3, "l", DK, bg=True)
     for i, (lab, col, dash, width) in enumerate(
-        [("抵抗弯矩", DK, (), 0.64), ("弯矩包络", BL, (), 0.64), ("水平段抗力下界", LOWER, DASH, 0.36)]
+        [
+            ("抵抗弯矩", DK, (), 0.64),
+            ("弯矩包络", BL, (), 0.64),
+            ("水平段抗力下界", LOWER, DASH, 0.36),
+        ]
     ):
         y = 75 + 8 * i
         s.line(435, y, 448, y, width, col, dash)
@@ -353,7 +367,11 @@ def locator(dest, a):
     heading(s, 24.2, "01", "画基准线", "左图数字从网格上边量起。纸面量距用 mm，1 小格为 1 mm。")
     frame_example(s)
     heading(
-        s, 59.5, "02", "画弯起钢筋", "过 C 向右下作 45° 斜线，反向延长至 U。B 为下折点，T 为下弧切点。"
+        s,
+        59.5,
+        "02",
+        "画弯起钢筋",
+        "过 C 向右下作 45° 斜线，反向延长至 U。B 为下折点，T 为下弧切点。",
     )
     rows = [["编号", "U 右移", "U 距顶", "C 右移", "B 右移", "T 右移", "B、T 距顶", "下弧半径"]]
     for b in d.bends:
@@ -362,7 +380,7 @@ def locator(dest, a):
     s.text(
         12,
         98.7,
-        "C 在梁轴上，距梁顶 30。N1、N2 距顶 57.9、56.6，端弯半径 4.7、3.4。N7 距顶 3.3。",
+        f"C 在梁轴上，距梁顶 30。N1、N2 距顶 {mm(d.Y[0] / SCALE)}、{mm(d.Y[1] / SCALE)}，端弯半径 {mm(d.r1 / SCALE)}、{mm(d.r2 / SCALE)}。N7 距顶 {mm(d.top / SCALE)}。",
         3.22,
         "l",
         K,
@@ -370,7 +388,7 @@ def locator(dest, a):
     s.text(
         12,
         103.7,
-        "N3 上端在支座处横弯。N4～N6 的上弧半径均为 13.4，从 U 向左退 5.6 到切点，再向左画 27.2。",
+        f"N3 上端在支座处横弯。N4～N6 的上弧半径均为 {mm(d.bends[1]['R'] / SCALE)}，从 U 向左退 {mm(d.bends[1]['cut'] / SCALE)} 到切点，再向左画 {mm(d.bends[1]['tail'] / SCALE)}。",
         3.22,
         "l",
         K,
@@ -387,7 +405,11 @@ def locator(dest, a):
         limit=186,
     )
     heading(
-        s, 114, "03", "画弯矩包络", "先取左表 11 点，右表供加密和校对。连成光滑曲线，至跨中切线水平。"
+        s,
+        114,
+        "03",
+        "画弯矩包络",
+        "先取左表 11 点，右表供加密和校对。连成光滑曲线，至跨中切线水平。",
     )
     for j, xs in enumerate((PRIMARY, sorted(EXTRA))):
         rows = [["右移 x", "下量 h", "估读 h", "里程 u", "弯矩 M"]]
@@ -411,9 +433,21 @@ def locator(dest, a):
         K,
         limit=186,
     )
-    heading(s, 201, "04", "画抵抗弯矩", "第 1 档保留 N1、N2。每往下一档多计一排。只在 T 处让虚线换级。")
+    heading(
+        s, 201, "04", "画抵抗弯矩", "第 1 档保留 N1、N2。每往下一档多计一排。只在 T 处让虚线换级。"
+    )
     rows = [
-        ["保留钢筋", "抗力 M", "下量 h", "估读 h", "实线水平段", "起点 x", "终点 x", "交点 x", "标注 u"]
+        [
+            "保留钢筋",
+            "抗力 M",
+            "下量 h",
+            "估读 h",
+            "实线水平段",
+            "起点 x",
+            "终点 x",
+            "交点 x",
+            "标注 u",
+        ]
     ]
     for i, r in enumerate(levels):
         x0 = d.bends[i - 1]["B"] / SCALE if i else 0
@@ -495,12 +529,29 @@ def drop_scale(s, levels, peak):
     ruled_box(s, 11, top, 207, bottom)
     tick(s, left, top, 1, "0")
     for i, r in enumerate(levels):
-        tick(s, left + r["Mu"] / UNIT_M, top, 1, f"{i + 2}排", colour=BL, adjust=1 if i == 3 else 0)
-    tick(s, left + 0.75 * peak / UNIT_M, top, 1, "L/4", colour=LOWER)
-    tick(s, left + peak / UNIT_M, top, 1, "跨中", colour=LOWER, adjust=-0.9)
+        tick(
+            s,
+            left + r["Mu"] / UNIT_M,
+            top,
+            1,
+            f"{i + 2}排",
+            colour=BL,
+            adjust=3 if i == 3 else 1.6 if i == 2 else 0,
+        )
+    tick(s, left + 0.75 * peak / UNIT_M, top, 1, "L/4", colour=LOWER, adjust=-1.6)
+    tick(s, left + peak / UNIT_M, top, 1, "跨中", colour=LOWER, adjust=-2.8)
     # 近跨中点的下量值差不到 1 mm。出头先垂直，再用扇形引线分开标数。
     for x, shift in zip(PRIMARY, [0, 0, 0, 0, 0, -1, -2, -2, -1.5, 3.5, 11.7], strict=True):
-        tick(s, left + at(x, peak) / UNIT_M, bottom, -1, mm(x), adjust=shift, colour=BL, deep=x >= 280)
+        tick(
+            s,
+            left + at(x, peak) / UNIT_M,
+            bottom,
+            -1,
+            mm(x),
+            adjust=shift,
+            colour=BL,
+            deep=x >= 280,
+        )
     s.text(18, 85.6, "弯矩竖尺", 4.02, "l", DK, True)
     s.text(
         41,
@@ -665,7 +716,8 @@ def steps(dest, a, axial):
             for r in a["f"]["sec"]
         ],
         "points": [
-            {"x": x, "h": at(x, peak) / UNIT_M, "main": x in PRIMARY} for x in sorted(PRIMARY + EXTRA)
+            {"x": x, "h": at(x, peak) / UNIT_M, "main": x in PRIMARY}
+            for x in sorted(PRIMARY + EXTRA)
         ],
     }
     template = (ROOT / "分步画法.html.in").read_text(encoding="utf-8")
