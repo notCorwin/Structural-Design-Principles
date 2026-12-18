@@ -110,7 +110,7 @@ $
 #sub("3.1","挠度积分和吊装")
 用分段原函数积分开裂前后的柔度，沿梁分界取弯筋下切点与开裂弯矩交点。等刚度可变作用长期挠度 #num(c.deflection.wq) mm，按 2100 和 1640 mm 斜底宽积分分别为 #num(c.deflection.extra.first().wq) 和 #num(c.deflection.extra.last().wq) mm。取较窄翼缘全裂时为 #num(c.deflection.extra.last().full) mm，均小于 19600/600 = 32.67 mm。预拱按等刚度计算值 #num(c.deflection.cam) mm 放样为 #val(course.A.w.adopt,1) mm。
 #let lift=c.construction
-按吊点位于支承中心、全强度兜底起吊复核。跨中正弯矩 #num(lift.mp) kN·m，混凝土压应力和主筋拉应力分别为 #num(lift.sc)、#num(lift.sb) MPa。主拉估计上界 #val(lift.tau,3) MPa，低于箍筋提供的 #val(lift.tie,3) MPa。
+按全强度在支承中心兜底起吊，跨中正弯矩 #num(lift.mp) kN·m。等厚翼板与实际斜底分别复算，混凝土压应力、主筋拉应力各取较大值 #num(lift.sc)、#num(lift.sb) MPa。主拉估计上界 #val(lift.tau,3) MPa，低于箍筋提供的 #val(lift.tie,3) MPa。
 #sub("3.2","试配、焊位和试插")
 #tb((22%,78%),(
  ("项目","本版做法和实物验证"),
@@ -130,7 +130,7 @@ S-01、S-02 平行实线墨边净距的 PDF 最小值为 #val(drawings.at("S-01"
  ))
 ),sz:9.4pt,pad:4.3pt)
 #guide[单位 mm。取实际笔宽，比较投影重叠的平行直段。CAD 标注用匿名块展开。剔除重合线、圆形填充、文字轮廓及不共段直线。打印缩放、字体替换和线宽映射须在出图机另校。]
-#ref[#src(code4,"JTG/T 3310 §5.3")　#src(code5,"JTG/T 3650 §6.11")　#src(source2,"GB 50162 §2.4")　#src(source4,"§4.2")　｜　C 计算书第 32～45 页，S-01、S-02。]
+#ref[#src(code4,"JTG/T 3310 §5.3")　#src(code5,"JTG/T 3650 §6.11")　#src(source2,"GB 50162 §2.4")　#src(source4,"§4.2")　｜　C 计算书第 6～8 章，S-01、S-02。]
 
 #pg[六梁正算与控制车位]
 #sub("4.1","先加载，再从位移求内力")
@@ -293,7 +293,7 @@ E 加入相邻板边和孔模后，#p.E.nonweld 对平行直段的最小净距�
 #sub("12.2","用结果查回输入")
 #tb((22%,43%,35%),(
  ("定位对象","先查","再复核"),
- ("C 计算和构造","课程计算书第 8～45 页，M-01、S-01、S-02","逐根与逐段表、焊位表、DXF 三维轴线"),
+ ("C 计算和构造","课程计算书第 1～8 章，M-01、S-01、S-02","逐根与逐段表、焊位表、DXF 三维轴线"),
  ("E 作用与截面","E02、E03、E06、E17、E34、E35","正算和配筋分配见本册第 4～5 节"),
  ("E 端区","E19、E27、E28、P01～P05","D-H-08 对应 D-D01-008，镜像 D-H-24"),
  ("数值一致性","逐项复核表共 "+str(chk.total)+" 项，列出复算值、对照值及允许计算差","verify.py 读表。棱柱重算用 prism.py 和 full_width.py")

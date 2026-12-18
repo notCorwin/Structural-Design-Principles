@@ -103,7 +103,7 @@ def criteria(key):
     def proof(group, where, note, src, code=None):
         add(group, where, note, "是1否0", 1, 1, src, code)
 
-    mix = "C 计算书 §12" if C else "E 试配方案"
+    mix = "C 校核与坐标.json 的 g.mix" if C else "E 试配方案"
     label = "C35 预制试配" if C else "C50 自密实试配"
 
     def trial(what, unit, lo=None, hi=None, op=""):

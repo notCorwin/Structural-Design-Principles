@@ -108,52 +108,46 @@ def section():
 
 
 def shear():
-    s = fig(3, 64, "半跨剪力包络和分区抗力")
-    X = lambda x: 14 + 146 * x / d.H
-    Y = lambda v: 54 - v * 0.063
-    for v in range(0, 701, 100):
-        s.line(14, Y(v), 160, Y(v), 0.12, LT)
-        s.text(11, Y(v), v, 2.7, "r", MUT)
-    for x in (0, 750, 2300, 3500, 4900, 6500, 8200, 9800):
-        s.line(X(x), Y(700), X(x), 54, 0.11, LT)
-        s.text(X(x), 57.4, x, 2.62, col=MUT)
-    s.text(14, 4, "V / kN", 3, "l", K, True)
-    s.text(161, 62, "u / mm", 2.65, "r", MUT)
-    v = A["p"]
-    l, r = A["s"]["lower"]
-    for x0, x1, k in [(0, 2300, l["cap"]), (2300, 9800, r["cap"])]:
-        s.line(X(x0), Y(k), X(x1), Y(k), 0.51, CY, (1.7, 0.75))
-    s.line(X(2300), Y(l["cap"]), X(2300), Y(r["cap"]), 0.4, CY)
-    s.line(X(0), Y(v["V0"]), X(d.H), Y(v["Vh"]), 0.59, BL)
-    s.line(X(0), Y(A["node"]["R"]), X(d.H), Y(0), 0.36, RED, (3, 1, 0.55, 1))
-    for x, col, lab, dash in [
-        (38, BL, "题给包络", ()),
-        (73, RED, "等效均布剪力", (3, 1, 0.55, 1)),
-        (115, CY, "混凝土与箍筋下界", (1.7, 0.75)),
+    s = fig(3, 45, "半跨剪力包络与弯起钢筋的剪力分配")
+    v, sh = A["p"], A["s"]
+
+    def X(u):
+        return 17 + 138 * u / d.H
+
+    def Y(force):
+        return 37 - 0.059 * force
+
+    s.line(17, 5, 17, 37, 0.22, K)
+    s.line(17, 37, 155, 37, 0.22, K)
+    s.text(17, 2.3, "V / kN", 2.9, "l", K, True)
+    s.text(150, 34, "u / mm", 2.8, "r", K)
+    # 水平分割线与包络的交点决定需要弯筋的区段。
+    split, limit = sh["usplit"], sh["ulim"]
+    for value, pos in ((sh["share"], split), (sh["lim"], limit)):
+        s.line(17, Y(value), X(pos), Y(value), 0.27, CY, (1.6, 0.8))
+    for u, value in ((split, sh["share"]), (limit, sh["lim"]), (d.H, v["Vh"])):
+        s.line(X(u), Y(value), X(u), 37, 0.18, ST, (1, 0.8))
+    for value in (v["V0"], sh["share"], sh["lim"]):
+        s.text(15, Y(value), f"{value:.2f}", 2.9, "r", K)
+    for u, label in [
+        (0, "0"),
+        (split, f"{split:.1f}"),
+        (limit, f"{limit:.1f}"),
+        (d.H, str(int(d.H))),
     ]:
-        s.line(x, 4, x + 9, 4, 0.45, col, dash)
-        s.text(x + 11, 4, lab, 2.75, "l", col)
-    for x, zone in [(1160, l), (7050, r)]:
-        s.text(
-            X(x),
-            Y(zone["cap"]) - 3.3,
-            f"按 {zone['sv']} 计   {zone['cap']:.1f}",
-            2.68,
-            col=K,
-            bg=True,
-        )
-    s.line(X(2300), Y(530), X(2300), 54, 0.25, ST, (3, 1, 0.7, 1))
-    # 按 5.2.13 以水平分割线给直线剪力包络分配弯起钢筋。
-    sh = A["s"]
-    yc = Y(sh["share"])
-    s.line(X(0), yc, X(4650), yc, 0.25, K, (1, 0.8))
-    for u, k in ((750, "N3"), (d.bends[0]["B"], "N4")):
-        value = v["V0"] + (v["Vh"] - v["V0"]) * u / d.H
-        s.line(X(u), Y(value), X(u), yc, 0.52, K)
-        s.circle(X(u), Y(value), 0.43, 0.14, K, K)
-        s.text(X(u), yc + 2.65, k, 2.51, col=K, bg=True)
-    s.circle(X(sh["usplit"]), yc, 0.6, 0.21, K, WHITE)
-    s.text(X(3750), yc - 2.48, f"分割线  {sh['share']:.2f}", 2.57, col=K, bg=True)
+        s.text(X(u), 40.7, label, 2.95, col=K)
+    s.text(X(d.H), Y(v["Vh"]) - 3.2, f"{v['Vh']:.2f}", 3, col=BL)
+    s.line(17, Y(v["V0"]), X(d.H), Y(v["Vh"]), 0.54, BL)
+    for row in sh["shares"]:
+        if row["Vs"] > 0:
+            x, base = X(row["s"]), Y(sh["share"])
+            s.line(x, Y(sh["share"] + row["Vs"]), x, base, 0.66, K)
+            s.text(x, base + 3, row["id"], 2.9, col=K)
+    for u, value in ((split, sh["share"]), (limit, sh["lim"])):
+        s.circle(X(u), Y(value), 0.69, 0.25, CY, WHITE)
+    s.text(64, Y(sh["share"]) - 0.9, "剪力分割线", 2.87, "l", CY)
+    s.line(X(split) + 1.8, Y(sh["share"]), 62, Y(sh["share"]), 0.22, CY)
+    s.text(67, Y(sh["lim"]) + 3.3, "构造配箍分界", 2.87, "l", CY)
     s.finish()
 
 

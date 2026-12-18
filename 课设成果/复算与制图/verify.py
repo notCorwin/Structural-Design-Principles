@@ -1733,10 +1733,204 @@ def drawing_layout(ly, data):
     print(papercheck.check(papercheck.cad_segments(ly), ly.name))
 
 
+def check_book(pdf, words, data):
+    """按目录逐章回读。核对成册页码、跳转位置及各表的行列顺序。"""
+    a, g = data["A"], data["g"]
+    f, s, c, w = a["f"], a["s"], a["c"], a["w"]
+    mid = f["sec"][-1]
+    required(
+        words[0],
+        [
+            "课程设计计算书",
+            "万崇文",
+            "202401150107",
+            "交通学院",
+            "土木与环境工程学院",
+            "道路桥梁与渡河工程2401班",
+            "罗颖",
+            "标准跨径20m",
+            "参数序号2",
+        ],
+        "封面",
+    )
+    required(words[2], ["课程设计B任务书", "图1主梁横断面"], "任务书")
+    required(
+        words[5], ["课程设计B指导书", "设计步骤", "内容与时间安排", "预拱度"], "指导书"
+    )
+    chapters = {
+        "设计资料与作用效应组合": [
+            "第2组",
+            "C35",
+            "HRB400",
+            "HPB300",
+            "100年",
+            "Ⅱ类环境",
+            "二级",
+            "基本组合",
+            "频遇组合",
+            "准永久组合",
+            f"{M:.4f}",
+            f"{Ms:.2f}",
+            f"{Ml:.2f}",
+            "弯矩与剪力包络",
+            "489.25",
+            "131.81",
+        ],
+        "跨中正截面设计与复核": [
+            f"{f['req']:.2f}",
+            "12Φ28",
+            f"{f['trial'][1]['w']:.4f}",
+            "8Φ32、2Φ25、2Φ22",
+            "".join(f"{y:.2f}" for y in Y),
+            "42.7",
+            "26.75",
+            f"{mid['As']:.2f}",
+            f"{mid['Mu']:.2f}",
+            f"{mid['xi']:.5f}",
+            f"{f['minP']:.4f}%",
+        ],
+        "腹筋设计": [
+            "图2半跨剪力包络",
+            f"{s['cap']:.2f}",
+            f"{s['lim']:.2f}",
+            f"{s['share']:.2f}",
+            f"{s['svmax']:.2f}",
+            f"{len(ties)}道",
+        ],
+        "沿梁正截面与斜截面抗弯复核": [
+            "抵抗弯矩图",
+            "M-01",
+            "不需要点",
+            "充分利用点",
+            "锚固投影",
+            "第5.2.14条",
+        ],
+        "斜截面抗剪复核": [
+            "斜截面水平投影",
+            "式5.2.9-2",
+            f"{len(s['checks'])}处斜截面",
+            f"{min(v['vcs'] - v['V'] for v in s['checks']):.2f}kN",
+        ],
+        "施工阶段应力验算": [
+            "起吊内力",
+            "换算截面",
+            "吊点负弯矩",
+            f"{c['mp']:.2f}",
+            f"最下排钢筋拉应力{c['rows'][-1]['sb']:.2f}",
+            f"{c['tau']:.4f}",
+            f"{c['tie']:.4f}",
+        ],
+        "正常使用极限状态验算": [
+            "最大裂缝宽度",
+            *(f"{row['w']:.4f}" for row in f["widths"]),
+            "0.20mm",
+            "等效刚度",
+            f"{w['B'] / 1e15:.5f}",
+            "挠度与预拱度",
+            f"{w['wl']:.3f}",
+            f"{w['wg']:.3f}",
+            f"{w['wq']:.2f}",
+            f"{w['limit']:.2f}",
+            f"{w['adopt']:.1f}",
+            f"{w['quarter']:.1f}",
+        ],
+        "单片主梁材料用量": [
+            "钢筋展开长度",
+            "钢筋质量与混凝土体积",
+            f"{a['p']['vol']:.5f}",
+            "设计总结",
+            f"{min(v['reserve'] for v in f['tests']):.2f}",
+            "参考文献",
+            "JTG3362—2018",
+            "JTGD60—2015",
+            "JTG/T3310—2019",
+            "GB1499.2—2024",
+        ],
+    }
+    toc = pdf.get_toc()
+    heads = [(title, pg) for level, title, pg in toc if level == 1]
+    expected = [(f"{i} {title}", 6 + i) for i, title in enumerate(chapters, 1)]
+    check(
+        heads[:3]
+        == [
+            ("目录", 2),
+            ("《结构设计原理》课程设计 B 任务书", 3),
+            ("《结构设计原理》课程设计 B 指导书", 6),
+        ]
+        and heads[3:] == expected + [("设计总结", len(pdf)), ("参考文献", len(pdf))],
+        "计算书章节顺序或起页有误",
+    )
+    body = {}
+    for i, ((title, pg), terms) in enumerate(zip(expected, chapters.values()), 1):
+        body[i] = required(words[pg - 1], [title, *terms], f"第 {pg} 页 {title}")
+    index = pdf[1]
+    links = sorted(index.get_links(), key=lambda item: item["from"].y0)
+    check(len(links) == len(toc) - 1 == 33, "目录与书签条数不符")
+    for link, (_, title, pg) in zip(links, toc[1:]):
+        check(link.get("page") == pg - 1, "目录跳转错误 " + title)
+        required(index.get_textbox(link["from"]), [f"{title}{pg - 2:02d}"], "目录")
+        required(words[pg - 1], [title], "书签目标")
+    sections = {title.split()[0]: pg for _, title, pg in toc if title[0].isdigit()}
+    for page in pdf.pages(expected[0][1] - 1):
+        for link in page.get_links():
+            if "page" in link:
+                section = page.get_textbox(link["from"]).strip()
+                check(
+                    sections.get(section) == link["page"] + 1,
+                    "正文节号跳转错误 " + section,
+                )
+    refs = {
+        link["uri"].split("#")[0]
+        for page in pdf
+        for link in page.get_links()
+        if "uri" in link
+    }
+    check(
+        len(refs) == 3
+        and all(
+            u.startswith("https://xxgk.mot.gov.cn/") and u.endswith(".pdf")
+            for u in refs
+        ),
+        "交通运输部条文来源缺失",
+    )
+
+    def values(*items):
+        return "".join("—" if x is None else f"{x:.2f}" for x in items)
+
+    for v, share in zip(g["bends"], s["shares"], strict=True):
+        row = f"{v['id']}{v['U']}{v['yt']:.1f}" + values(
+            v["C"], v["B"], v["T"], share["Vs"], share["req"], share["have"]
+        )
+        required(body[3], [row], "弯起钢筋表")
+    for v, t in zip(f["sec"], f["tests"], strict=True):
+        row = str(v["k"]) + values(
+            v["As"], v["h0"], v["x"], v["Mu"], v["full"], t["u"], t["M"]
+        )
+        required(body[4], [row], "各段抗力表")
+    for t in f["tests"][:-1]:
+        gap = None if t["uf"] is None else t["uf"] - t["u"]
+        row = t["name"] + values(t["out"], gap, t["half"], t["horiz"]) + str(t["la"])
+        required(body[4], [row], "弯起位置与锚固表")
+    for v in s["checks"]:
+        row = (
+            values(v["s"], v["C"], v["t"], v["h0"], v["M"])
+            + f"{v['m']:.3f}{v['P']:.3f}"
+            + values(v["V"], v["vcs"])
+        )
+        required(body[5], [row], "斜截面抗剪表")
+    for v in c["rows"]:
+        row = (
+            str(v["k"])
+            + values(v["u"], v["M"], v["x"])
+            + f"{v['Icr'] / 1e9:.3f}{v['sc']:.3f}"
+            + values(v["sb"])
+        )
+        required(body[6], [row], "施工应力表")
+
+
 def pdfs(folder, data):
     import pymupdf
 
-    a = data["A"]
     steel = data["g"]["steel"]
     identity = ["万崇文", "202401150107", "C35"]
     # 图纸检查包含纸面尺寸、中文字形、图框及与放样数据的一致性。
@@ -1762,48 +1956,8 @@ def pdfs(folder, data):
         BOOK: (
             210,
             297,
-            47,
-            [
-                "设计计算书",
-                "设计总结",
-                "参考文献与条文索引",
-                "任务书",
-                "指导书",
-                "截面尺寸与计算模型",
-                "二级",
-                "Ⅱ类环境",
-                "HRB400",
-                "HPB300",
-                "基本组合",
-                "频遇组合",
-                "准永久组合",
-                "N3横锚",
-                "公法线",
-                "单侧翼板",
-                "36.96",
-                "22.304",
-                f"{a['f']['widths'][-1]['plus5']:.6f}",
-                "同一荷载下的弯剪复核",
-                "单粒粒级",
-                "密筋区净距",
-                "侧焊处试拼净空",
-                "GB50162",
-                "翼缘悬臂端",
-                "十二处起点",
-                "斜截面抗弯",
-                "钢筋展开长度",
-                "吊点负弯矩",
-                "2854.4665",
-                "1754.55",
-                "1511.97",
-                "10.53888",
-                f"{a['f']['widths'][-1]['w']:.6f}",
-                f"{a['c']['sb']:.2f}",
-                f"{a['s']['strong']:.2f}",
-                f"{a['w']['wq']:.2f}",
-                "37.6",
-                "28.2",
-            ],
+            14,
+            ["设计计算书", "任务书", "指导书", "设计总结", "参考文献"],
         ),
         MOMENT: (
             500,
@@ -1985,104 +2139,46 @@ def pdfs(folder, data):
                     name + " 存在改题数据",
                 )
             if name == BOOK:
-                toc = pdf.get_toc()
-                mesh = a["det"]["deck"]
-                required(
-                    words[41],
-                    [
-                        "合模前检查翼板钢筋网",
-                        f"N11最少{mesh['count']}根",
-                        f"N12最少{mesh['distCount']}根",
-                        f"{mesh['supportGap']:.1f}",
-                        f"{mesh['area']:.2f}",
-                        f"{mesh['rho']:.3f}",
-                    ],
-                    "第 42 页翼板检查",
-                )
-                probe = a["spatial"]["probe"]
-                required(
-                    words[42],
-                    [
-                        "腹板中线试插与浇筑",
-                        "3D-PROBE",
-                        f"全梁{len(probe['axes'])}处",
-                        f"最小单侧净隙{probe['clear']:.2f}",
-                        f"最大步距{probe['step']}",
-                    ],
-                    "第 43 页试插",
-                )
-                required(
-                    words[0],
-                    identity
-                    + [
-                        "交通学院",
-                        "土木与环境工程学院",
-                        "道路桥梁与渡河工程2401班",
-                        "罗颖",
-                        "第二组",
-                        "二级",
-                        "100年",
-                    ],
-                    "封面",
-                )
-                for i, topic in [
-                    (2, "课程设计B任务书"),
-                    (5, "课程设计B指导书"),
-                    (7, "设计依据与适用条件"),
-                    (45, "设计总结"),
-                    (46, "参考文献与条文索引"),
-                ]:
-                    required(words[i], [topic], f"计算书第 {i + 1} 页")
-                links = pdf[1].get_links()
-                check(
-                    Counter(link.get("page") for link in links)
-                    == Counter(t[2] - 1 for t in toc[1:])
-                    and len(links) >= 55,
-                    "目录跳转未对应书签",
-                )
-                refs = {
-                    link["uri"].split("#")[0]
-                    for page in pdf
-                    for link in page.get_links()
-                    if "uri" in link
-                }
-                check(
-                    len(refs) == 6
-                    and all(
-                        u.startswith("https://xxgk.mot.gov.cn/") and u.endswith(".pdf")
-                        for u in refs
-                    ),
-                    "交通运输部条文来源缺失",
-                )
+                check_book(pdf, words, data)
             if name in (BOOK, PLAN):
                 amounts = [
                     f"{steel['total']:.2f}",
                     f"{steel['by']['HPB300']:.2f}",
                     f"{steel['by']['HRB400']:.2f}",
                 ]
-                for row in steel["rows"]:
-                    length = (
-                        f"{row['length'] / 1000:.4f}"
-                        if name == PLAN
-                        else f"{row['length']:.1f}"
-                    )
+                if name == BOOK:
+                    sizes = steel["sizes"]
                     amounts.extend(
                         [
-                            row["id"],
-                            row["name"],
-                            length,
-                            f"{row['lm']:.3f}",
-                            f"{row['kg']:.2f}",
+                            "".join(
+                                ("φ" if v["mat"] == "HPB300" else "Φ") + str(v["d"])
+                                for v in sizes
+                            ),
+                            "".join(f"{v['lm']:.3f}" for v in sizes),
+                            "".join(f"{v['kg']:.2f}" for v in sizes),
                         ]
                     )
-                required(flat, amounts, name + " 明细表")
+                    required(words[-1], amounts, name + " 规格汇总")
+                else:
+                    for row in steel["rows"]:
+                        amounts.extend(
+                            [
+                                row["id"],
+                                row["name"],
+                                f"{row['length'] / 1000:.4f}",
+                                f"{row['lm']:.3f}",
+                                f"{row['kg']:.2f}",
+                            ]
+                        )
+                    required(flat, amounts, name + " 明细表")
     for tag in FIGURES:
         with pymupdf.open(folder / ROOT.name / "插图" / f"{tag}.pdf") as pdf:
             check(len(pdf) == 1 and len(pdf[0].get_drawings()) > 3, "插图为空 " + tag)
             required(pdf[0].get_text(), [], tag)
     check_steps(folder, data)
     print(
-        "文档回读通过。评分表 1 页、计算书 47 页、14 幅插图、四开米格图、A3 主图及详图、4 张手绘辅助和交互分步图。"
+        f"文档回读通过。评分表 1 页、计算书 {specs[BOOK][2]} 页、{len(FIGURES)} 份制图素材、"
+        "四开米格图、A3 主图及详图、4 张手绘辅助和交互分步图。"
     )
 
 
