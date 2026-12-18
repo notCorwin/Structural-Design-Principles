@@ -19,6 +19,8 @@ CAD = "04 主梁配筋图（可编辑）.dxf"
 HAND = "手绘辅助"
 PAPER = f"{HAND}/课程设计用纸（A4）.pdf"
 BLANK = f"{HAND}/空白米格纸（4开）.pdf"
+DOTS = f"{HAND}/米格图厘米定位底稿（4开）.pdf"
+TILES = f"{HAND}/米格图厘米定位底稿（A4拼印）.pdf"
 PLOT = f"{HAND}/米格图手绘定位表（A4）.pdf"
 RULERS = f"{HAND}/米格图纸尺与曲线板（A4）.pdf"
 STEPS = f"{HAND}/米格图分步画法.html"
@@ -239,6 +241,7 @@ SOURCES = (
     "detailing.py",
     "drawing.py",
     "handplot.py",
+    "plotguide.py",
     "分步画法.html.in",
     "sheet.py",
     "figures.py",
@@ -270,7 +273,9 @@ FIGURES = [
 def release_files(folder):
     src = folder / ROOT.name
     files = [folder / name for name in (GUIDE, SCORE, BOOK, DETAIL)]
-    files += [folder / name for name in (MOMENT, PLAN, CAD, PAPER, BLANK, PLOT, RULERS, STEPS)]
+    files += [
+        folder / name for name in (MOMENT, PLAN, CAD, PAPER, BLANK, DOTS, TILES, PLOT, RULERS, STEPS)
+    ]
     files.extend(src / name for name in (*SOURCES, SNAPSHOT, DATA))
     files.extend(src / "插图" / f"{tag}.pdf" for tag in FIGURES)
     return {f"课设成果/{path.relative_to(folder).as_posix()}": path for path in files}

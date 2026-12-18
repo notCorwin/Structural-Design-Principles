@@ -81,14 +81,49 @@ class NumericalTests(unittest.TestCase):
             (folder / pr.ROOT.name).mkdir()
             (folder / pr.STEPS).parent.mkdir()
             shutil.copy2(pr.ROOT / "分步画法.html.in", folder / pr.ROOT.name)
-            for key, attr in [("points", "h"), ("levels", "cross"), ("bends", "T")]:
+            for key, attr in [
+                ("points", "h"),
+                ("points", "line"),
+                ("points", "offset"),
+                ("levels", "cross"),
+                ("bends", "T"),
+            ]:
                 bad = json.loads(raw)
                 bad[key][0][attr] += 0.1
                 (folder / pr.STEPS).write_text(
                     html.replace(raw, json.dumps(bad)), encoding="utf-8"
                 )
-                with self.subTest(key=key), self.assertRaises(ValueError):
+                with self.subTest(key=key, attr=attr), self.assertRaises(ValueError):
                     verify.check_steps(folder, self.data)
+
+    def test_centimetre_lines(self):
+        """厘米线序号、箭头方向和毫米余量须能还原纸面定位。"""
+        self.assertEqual(verify.line_reading(0), "0")
+        self.assertEqual(verify.line_reading(30), "3")
+        self.assertEqual(verify.line_reading(27.64), "3↑2.4")
+        self.assertEqual(verify.line_reading(60.61), "6↓0.6")
+        for c, label in zip(verify.C, ["3←1.6", "7←4.8", "10→4", "14→2"], strict=True):
+            self.assertEqual(verify.line_reading(c / 25, horizontal=True), label)
+
+    def test_handplot_tiles(self):
+        """错贴四开图或挪动 A4 裁窗，成图即使肉眼无异也须报错。"""
+        try:
+            import pymupdf
+        except ImportError:
+            self.skipTest("拼印 PDF 回读需要 PyMuPDF")
+        with pymupdf.open(pr.ROOT.parent / pr.DOTS) as sheet:
+            source = sheet[0].read_contents()
+        with pymupdf.open(pr.ROOT.parent / pr.TILES) as pdf:
+            page = pdf[0]
+            verify.check_tile(page, 0, source)
+            with self.assertRaisesRegex(ValueError, "不一致"):
+                verify.check_tile(page, 0, source + b" ")
+            frame = next(f[0] for f in page.get_xobjects() if f[2] == 0)
+            matrix = pdf.xref_get_key(frame, "Matrix")[1].strip("[]").split()
+            matrix[4] = str(float(matrix[4]) + 1)
+            pdf.xref_set_key(frame, "Matrix", "[" + " ".join(matrix) + "]")
+            with self.assertRaisesRegex(ValueError, "裁窗|定位"):
+                verify.check_tile(pdf[0], 0, source)
 
     def test_group_2(self):
         for attr, v in [

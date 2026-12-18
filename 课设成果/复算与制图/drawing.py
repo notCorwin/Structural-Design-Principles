@@ -6,6 +6,7 @@ from math import pi, sqrt, tan
 
 import design as d
 import handplot
+import plotguide
 from figures import tpoints
 from project import (
     BLANK,
@@ -108,31 +109,35 @@ def axial(s, i, x, y, sc, *, wt=0.48, col=INK, ly=None, whole=False, stop=None):
     s.curve([(x + u / sc, y + v / sc, t) for u, v, t in left + right], wt, col, ly)
 
 
-def millimetre_grid(S):
+def millimetre_grid(S, *, cm_only=False):
+    # 淡暖色底格与铅笔线拉开明度。除 1、5、10 mm 分格，每隔 50 mm 加深一档。
     # 网格从纸边起算。两端边线均计入，500 × 350 格需要 501 条竖线和 351 条横线。
-    for j in range(max(S.w, S.h) + 1):
-        wt, col = (
-            (0.15, "#D9A390")
-            if j % 10 == 0
-            else ((0.095, "#E9C0AE") if j % 5 == 0 else (0.053, "#F3DDD2"))
-        )
+    for j in range(0, max(S.w, S.h) + 1, 10 if cm_only else 1):
+        if j % 50 == 0:
+            wt, col = 0.21, "#CD9C87"
+        elif j % 10 == 0:
+            wt, col = 0.16, "#DEBAA7"
+        elif j % 5 == 0:
+            wt, col = 0.09, "#EFDFD6"
+        else:
+            wt, col = 0.065, "#F7EEE8"
         if j <= S.w:
             S.line(j, 0, j, S.h, wt, col)
         if j <= S.h:
             S.line(0, j, S.w, j, wt, col)
-    # 上、左两边按纸面毫米标注，与蓝色的弯矩及里程坐标区分。
-    ink = "#99533F"
-    S.text(3.9, 3.9, "0", 2.85, col=ink, bold=True)
+    # 边尺按厘米计数。原点在网格左上角，支座和零线另有各自的局部坐标。
+    ink = "#995D47"
+    S.text(4.3, 3.9, "0 cm", 2.85, col=ink, bold=True)
     for j in range(10, S.w, 10):
         S.line(j, 0, j, 1.95 if j % 50 == 0 else 1, 0.24, ink)
         if j % 50 == 0:
-            S.text(j, 4.1, j, 2.85, col=ink, bold=True)
+            S.text(j, 4.1, j // 10, 3, col=ink, bold=True)
     for j in range(10, S.h, 10):
         S.line(0, j, 1.95 if j % 50 == 0 else 1, j, 0.24, ink)
         if j % 50 == 0:
-            S.text(4.1, j, j, 2.85, col=ink, bold=True, angle=90)
-    S.text(S.w - 1.6, 4.1, f"{S.w} mm", 2.85, "r", ink, True)
-    S.text(4.1, S.h - 1.6, f"{S.h} mm", 2.85, "l", ink, True, angle=90)
+            S.text(4.1, j, j // 10, 3, col=ink, bold=True)
+    S.text(S.w - 1.6, 4.1, f"{S.w // 10} cm", 3, "r", ink, True)
+    S.text(4.1, S.h - 1.6, f"{S.h // 10} cm", 3, "l", ink, True, angle=90)
 
 
 def writing_sheets(dest, a):
@@ -154,6 +159,8 @@ def writing_sheets(dest, a):
 
     handplot.locator(dest, a)
     handplot.rulers(dest, a)
+    plotguide.dots(dest, a, millimetre_grid)
+    plotguide.tiles(dest)
     handplot.steps(dest, a, axial)
 
 

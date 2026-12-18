@@ -96,7 +96,9 @@ input[type=range]{flex:1;min-width:40px}
 const $ = id => document.getElementById(id);
 const {peak,bars,bends,levels,points} = JSON.parse($("data").textContent);
 const ink="var(--ink)", sub="var(--sub)", light="var(--hair)", blue="var(--line)", green="var(--aux)", bg="var(--paper)";
-const short = n => n.toFixed(1).replace(/\.0$/,"");
+// 数据和 SVG 坐标保持毫米。手绘读数以 1 cm 大格为单位。
+const cm = n => String(+(n/10).toFixed(2));
+const height = n => (n/10).toFixed(3);
 const mobile = matchMedia("(max-width:530px)");
 const quarter = points.findIndex(p=>p.x===196);
 let step=4, selected=-1;
@@ -113,14 +115,14 @@ function show(){
   $("range").hidden=stage!==3;
   $("prev").disabled=chosen.x===0;
   $("next").disabled=chosen.x===392;
-  $("pick").setAttribute("aria-valuetext",`右移 ${chosen.x} 毫米，下量 ${chosen.h.toFixed(2)} 毫米`);
+  $("pick").setAttribute("aria-valuetext",`右移 ${cm(chosen.x)} 厘米，下量 ${height(chosen.h)} 厘米`);
   const kinds = {
-    1:[["","梁轮廓"],["proj","中心线"],["","一大格 10 mm"]],
+    1:[["","梁轮廓"],["proj","中心线"],["","一大格 1 cm"]],
     2:[["","弯起钢筋"],["proj","投影线"],["limit","下切点 T"]],
     3:[["curve","弯矩包络"],["","● 主点"],["","○ 加密点"]],
     4:[["curve","弯矩包络"],["","抵抗折线"],[stairs?"limit":"proj",stairs?"水平段下界":"抗力延长线"]]
   };
-  $("legend").innerHTML=kinds[stage].map(([cl,name])=>'<span>'+((stage===1&&name.startsWith("一"))||(stage===3&&cl==="")?"":'<i class="'+cl+'"></i>')+name+'</span>').join("")+'<small>纸面量距 · mm</small>';
+  $("legend").innerHTML=kinds[stage].map(([cl,name])=>'<span>'+((stage===1&&name.startsWith("一"))||(stage===3&&cl==="")?"":'<i class="'+cl+'"></i>')+name+'</span>').join("")+'<small>纸面量距 · cm</small>';
   const out=[];
   function path(d,color=ink,width=.7,dash="",opacity=1){
     out.push(`<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${dash||'none'}" opacity="${opacity}"/>`);
@@ -146,19 +148,19 @@ function show(){
   seg(-7.2,-60,392,-60,sub,.56,"6 2 1 2");
   path("M0 -30L-4 -25H4Z M-5 -24H5",ink,.65);
   path("M0 186V0H395",ink,.9);
-  label(-30,-1,"h ↓","small","start");label(402,-1,"x / mm","small","start");
+  label(-30,-1,"h ↓","small","start");label(402,-1,"x / cm","small","start");
   for(const x of (narrow?[0,80,160,196,240,320,392]:[0,40,80,120,160,196,240,280,320,360,392])){
     seg(x,0,x,-3,sub,.8);
-    label(x,narrow?-8:-10,x,"small");
+    label(x,narrow?-8:-10,cm(x),"small");
   }
-  for(let h=20;h<185;h+=narrow?40:20) label(-6,h,h,"small","end");
+  for(let h=20;h<185;h+=narrow?40:20) label(-6,h,cm(h),"small","end");
   if(stage===1){
-    for(const [y,name] of [[-90,"梁顶 30"],[-60,"梁轴 60"],[-30,"梁底 90"],[0,"零线 120"]]){
+    for(const [y,name] of [[-90,"梁顶 3"],[-60,"梁轴 6"],[-30,"梁底 9"],[0,"零线 12"]]){
       label(402,y===0?12:y,name,"point","start");
     }
-    label(196,68,"纸面横距  x = u / 25","focus");
-    label(196,91,"从零线向下  h = M / 20","focus demand");
-    note("支座中心距网格左边 30 mm，梁端再向左伸 7.2 mm。","由网格上边向下量 30、60、90、120 mm，依次定梁顶、梁轴、梁底和零线。支座至跨中 392 mm。");
+    label(196,68,"横距 x = u / 250  (cm)","focus");
+    label(196,91,"下量 h = M / 200  (cm)","focus demand");
+    note("从左边数 3 大格定支座，梁端再向左伸 0.72 cm。","从上边数 3、6、9、12 大格，依次定梁顶、梁轴、梁底和零线。从支座向右 19.6 cm 到四分点，39.2 cm 到跨中。");
   }
 
   if(stage>=2){
@@ -197,9 +199,9 @@ function show(){
       note("选一排弯筋，按支座向右量出 U、C、B、T。","在梁轴上定 C，过 C 画 45° 斜线。上、下延长线分别通过 U、B，圆弧在 T 接入水平段。");
     }else{
       const r=bends[which], n=which+3;
-      label(196,44,`N${n}  横向从支座向右量`,"focus");
-      label(196,66,`U  ${short(r.U)}     C  ${short(r.C)}     B  ${short(r.B)}     T  ${short(r.T)}`,"focus demand");
-      label(196,90,`距梁顶  U 为 ${short(r.yt)}，C 为 30，B、T 为 ${short(r.y)} mm`,"point");
+      label(196,44,`N${n}  从支座向右量（cm）`,"focus");
+      label(196,66,`U  ${cm(r.U)}     C  ${cm(r.C)}     B  ${cm(r.B)}     T  ${cm(r.T)}`,"focus demand");
+      label(196,90,`距梁顶  U 为 ${cm(r.yt)}，C 为 3，B、T 为 ${cm(r.y)} cm`,"point");
       note(`N${n}   U${n}、C${n}、B${n} 在同一条 45° 直线上。`,
         n===3?"上端在支座处转向翼板。下部从理论折点向右到 T3，再接水平段。":"上端水平段在 U 左侧。下弧在 B 的右侧接入水平段，T 决定下界换级位置。");
     }
@@ -243,14 +245,17 @@ function show(){
       path(`M${x} 0V${h}H0`,blue,.94,"4 2.7");
       dot(x,h,blue,3);
       const lx=x>210&&x<360?(x<266?330:182):285;
-      label(lx,32,`x = ${x}     h = ${h.toFixed(2)}`,"focus demand");
+      label(lx,32,`x = ${cm(x)}     h = ${height(h)} cm`,"focus demand");
       label(lx,49,`M = ${(20*h).toFixed(2)} kN·m`,"point");
-      const tip=x===196?"四分点比 5000 刻度靠左 4 mm，两块曲线板在这里接顺。":
-        x===200?"此处对应 5000 刻度，四分点在左侧 4 mm。":
-        x>=360?"按下量值平顺接至跨中，最后一点切线水平。":
-        "先定实心主点，再用空心点校对。换曲线板时在 x = 196 接顺。";
-      note(`第 ${Number($("pick").value)+1} / 22 点　从支座向右 ${x} mm，从零线向下 ${h.toFixed(2)} mm。`,
-        `${chosen.main?"主点":"加密点"}　里程 u = ${25*x} mm。${tip}`);
+      const tip=x===196?"四分点在第 20 条厘米线左侧 4 mm，两块曲线板在这里接顺。":
+        x===200?"这里对应里程 5000 mm，四分点在左侧 4 mm。":
+        x>=360?"跨中在第 39 条厘米线右侧 2 mm，末端切线水平。":
+        "先定实心主点，再用空心点校对。曲线板在 x = 19.6 cm 接顺。";
+      const {line,offset}=chosen;
+      const move=offset?`，再向${offset<0?"上":"下"}移 ${Math.abs(offset)} mm`:"";
+      const drop=x===0?"支座与零线相交处":`从零线向下数 ${line} 大格${move}`;
+      note(`第 ${Number($("pick").value)+1} / ${points.length} 点　右移 ${cm(x)} cm，下量 ${height(h)} cm。`,
+        `${chosen.main?"主点":"加密点"}　${drop}。里程 u = ${25*x} mm。${tip}`);
     }else{
       for(const [i,l] of levels.entries()){
         if(l.cross===null)continue;
@@ -260,18 +265,18 @@ function show(){
       label(392,peak/20-10,peak.toFixed(2),"point demand","end");
       if(which<0){
         label(286,36,"x 从支座向右量，h 从零线向下量","point");
-        label(286,53,"x = u / 25      h = M / 20","small");
+        label(286,53,"x = u / 250      h = M / 200  (cm)","small");
         note("从支座向下落到首档，实线经 C 斜连同号的 B。",stairs?
           "虚线从 C 水平延伸到 T，再竖直到下一档。选择 N3～N6 可逐排核对。图中 x、h 是纸面距离。":
           "各档水平抗力延长线与包络相交于 a、b、c。选择钢筋编号逐排查看投影。");
       }else{
         const r=bends[which], n=which+3, lo=levels[which], hi=levels[which+1];
-        label(280,31,"N"+n+"　纸面横距 x（mm）","point");
-        label(280,48,"C"+n+"　"+short(r.C)+"　 B"+n+"　"+short(r.B)+(stairs?"　 T"+n+"　"+short(r.T):""),"focus demand");
+        label(280,31,"N"+n+"　纸面横距 x（cm）","point");
+        label(280,48,"C"+n+"　"+cm(r.C)+"　 B"+n+"　"+cm(r.B)+(stairs?"　 T"+n+"　"+cm(r.T):""),"focus demand");
         const crossing=lo.cross===null?"此档延长线与包络无交点。":
-          `此档延长线在 x = ${short(lo.cross)} 处与包络交于 ${"abc"[which]}。`;
-        note(`N${n}　C${n}（${short(r.C)}, ${lo.h.toFixed(2)}）斜连到 B${n}（${short(r.B)}, ${hi.h.toFixed(2)}）。`,
-          `括号内为纸面右移、下量值，单位 mm。${stairs?"虚线在 x = "+short(r.T)+" 的 T"+n+" 处换级。":""}${crossing}`);
+          `此档延长线在 x = ${cm(lo.cross)} cm 处与包络交于 ${"abc"[which]}。`;
+        note(`N${n}　C${n}（${cm(r.C)}, ${height(lo.h)}）斜连到 B${n}（${cm(r.B)}, ${height(hi.h)}）。`,
+          `括号内为纸面右移、下量值，单位 cm。${stairs?"虚线在 x = "+cm(r.T)+" cm 的 T"+n+" 处换级。":""}${crossing}`);
       }
     }
   }

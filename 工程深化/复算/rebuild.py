@@ -87,6 +87,10 @@ NEEDED = [
     *INPUTS,
     AUDIT,
     C / "02 设计计算书.pdf",
+    C / "03 弯矩包络图与抵抗弯矩图（4开）.pdf",
+    C / "手绘辅助/米格图厘米定位底稿（4开）.pdf",
+    C / "手绘辅助/米格图厘米定位底稿（A4拼印）.pdf",
+    S / "plotguide.py",
     S / "题设快照.json",
     S / "校核与坐标.json",
     S / "rebuild.py",
@@ -158,7 +162,7 @@ def check_files(base):
         result[path] = key
     need(set(NEEDED).issubset(result), f"清单缺项 {set(NEEDED) - set(result)}")
     for folder, pattern, count in [
-        (C, "**/*", 51),
+        (C, "**/*", 54),
         (E / "数据", "E*.csv", 35),
         (R / "图件", "*.pdf", 27),
         (E / "数字交付", "*.ifc", 3),

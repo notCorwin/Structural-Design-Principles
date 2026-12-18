@@ -20,6 +20,7 @@ from project import (
     BOOK,
     CAD,
     DETAIL,
+    DOTS,
     FIGURES,
     GUIDE,
     MOMENT,
@@ -30,6 +31,7 @@ from project import (
     RULERS,
     SCORE,
     STEPS,
+    TILES,
     check_archive,
     read_data,
     release_files,
@@ -1234,24 +1236,62 @@ def has_point(points, target, label):
     )
 
 
-def grid(page, data):
+def grid(page, data, *, cm_only=False):
     segments, chains, points, boxes = paper_geometry(page)
     rounded = {tuple(round(a, 3) for a in v) for v in segments}
+    step = 10 if cm_only else 1
+    # 深浅与线宽须同时突出整厘米线，保证单色印刷时也容易数格。
+    styles = defaultdict(set)
+    for stroke in page.get_drawings():
+        x, y, u, v = (round(n * 25.4 / 72, 3) for n in stroke["rect"])
+        if x == u and (y, v) == (0, 350):
+            pos = x
+        elif y == v and (x, u) == (0, 500):
+            pos = y
+        else:
+            continue
+        unit = next(n for n in (50, 10, 5, 1) if pos % n == 0)
+        styles[unit].add((stroke["width"], sum(stroke["color"])))
+    for fine, coarse in [(10, 50)] if cm_only else pairwise((1, 5, 10, 50)):
+        check(len(styles[fine]) == len(styles[coarse]) == 1, "米格分级不一致")
+        w1, light1 = next(iter(styles[fine]))
+        w2, light2 = next(iter(styles[coarse]))
+        check(w1 < w2 and light1 > light2, "厘米线须比细分网格更深、更粗")
     for k in range(501):
-        check((k, 0, k, 350) in rounded, "米格竖线缺失 " + str(k))
+        check(((k, 0, k, 350) in rounded) == (k % step == 0), f"米格竖线错误 {k}")
     for k in range(351):
-        check((0, k, 500, k) in rounded, "米格横线缺失 " + str(k))
+        check(((0, k, 500, k) in rounded) == (k % step == 0), f"米格横线错误 {k}")
+    for k in range(50, 500, 50):
+        value = page.get_textbox(tuple(v * 72 / 25.4 for v in (k - 4, 1, k + 4, 7)))
+        check(value.strip() == str(k // 10), f"米格边尺应标厘米 {k // 10}")
     if data is None:
         check(
             not chains and len(segments) == len(page.get_drawings()),
             "空白米格纸应只有网格与边尺",
         )
         return
-    has_point(segments, (388, 328, 488, 328), "米格图 100 mm 校尺")
+    has_point(segments, (380, 330, 480, 330), "米格图横向 10 cm 校尺")
+    has_point(segments, (490, 100, 490, 200), "米格图纵向 10 cm 校尺")
+    if cm_only:
+        check(not chains, "厘米底稿须留空供手绘连线")
+        check_dots(page, data, segments, points, boxes)
+        return
+    has_point(segments, (30, 110, 422, 110), "半跨尺寸线")
+    for lo, hi in pairwise([0, *B, H]):
+        has_point(segments, (30 + lo / 25, 100, 30 + hi / 25, 100), "折点尺寸线")
     has_point(segments, (30, 120, 428, 120), "米格图弯矩零线")
     has_point(segments, (226, 117.4, 226, 128), "米格图四分点刻线")
     has_point(boxes, (22.8, 30, 422, 90), "米格图上部半梁")
     has_point(segments, (22.8, 60, 422, 60), "米格图上部梁轴")
+    bottom = sorted(
+        (y, w)
+        for _, w, (x, y), (u, v) in papercheck.pdf_segments(page)
+        if abs(u - 422) < 0.001 and x < 200 and 81 < y < 89 and abs(y - v) < 0.001
+    )
+    for (y, _), depth in zip(bottom, reversed(Y), strict=True):
+        near(y, 30 + depth / 25, "六排底筋标高", tol=0.0005)
+    for (a, wa), (b, wb) in pairwise(bottom):
+        check(b - a - (wa + wb) / 2 >= 0.7, "米格图底筋墨边净距不足 0.7 mm")
 
     def point(p, u, moment):
         near(p[0], 30 + u / 25, "米格图横坐标", tol=0.0005)
@@ -1280,7 +1320,7 @@ def grid(page, data):
         has_point(squares, (b, y2), "抵抗折线 B")
         has_point(segments, (c, 60, c, y1), "上、下图 C 投影")
         has_point(segments, (b, by, b, y2), "上、下图 B 投影")
-        has_point(segments, (t, by - 1.023, t, by + 1.023), "上图下切点 T")
+        has_point(segments, (t, by - 1.65, t, by + 0.22), "上图下切点 T")
         has_point(segments, (c, y1, t, y1), "水平段抗力下界")
         has_point(segments, (t, y1, t, y2), "切点换级")
         has_point(segments, (t, y1, 431, y1), "水平抗力延长线")
@@ -1293,6 +1333,93 @@ def grid(page, data):
     nodes.append((H, mus[-1]))
     for p, (u, val) in zip(chains[10], nodes, strict=True):
         point(p, u, val)
+
+
+def line_reading(h, *, horizontal=False):
+    """按最近厘米线计算微调方向。向上为负，向下为正，单位仍为毫米。"""
+    base = m.floor((h + 5) / 10)
+    tenths = round(10 * h) - 100 * base
+    if not tenths:
+        return str(base)
+    arrow = ("←" if tenths < 0 else "→") if horizontal else ("↑" if tenths < 0 else "↓")
+    return f"{base}{arrow}{abs(tenths) / 10:g}"
+
+
+def check_dots(page, data, segments, points, boxes):
+    """直接回读厘米底稿的纸面坐标，含弯弧圆心及切点。"""
+    for y in (30, 60, 90, 120):
+        has_point(segments, (30 if y == 120 else 22.8, y, 422, y), "底稿基线")
+    for x in (30, 226, 422):
+        has_point(segments, (x, 24, x, 300), "底稿控制截面")
+    for x in [*range(0, 392, 20), 196, 392]:
+        h = M * phi(25 * x) / 20
+        has_point(points, (30 + x, 120 + h), "底稿包络点")
+    for depth in (*Y, 86):
+        y = 30 + depth / 25
+        has_point(segments, (419, y, 422, y), "底稿跨中钢筋排位")
+    heights = [120 + r["Mu"] / 20 for r in data["A"]["f"]["sec"]]
+    for y in heights:
+        has_point(segments, (30, y, 422, y), "底稿抗力标高")
+        rect = tuple(n * 72 / 25.4 for n in (463, y - 3, 483, y + 3))
+        check(
+            "".join(page.get_textbox(rect).split()) == line_reading(y - 120),
+            "底稿抗力厘米线",
+        )
+        if y - 120 < M / 20:
+            x = 392 * (1 - m.sqrt(1 - 20 * (y - 120) / M))
+            has_point(points, (30 + x, y), "底稿包络与抗力交点")
+    squares = [((a + c) / 2, (b + d) / 2) for a, b, c, d in boxes]
+    has_point(points, (30 - 1.5 / 25, 30 + (Y[1] - 77.5) / 25), "底稿 N1、N2 圆心")
+    for i in range(4):
+        u, c, b, t = (30 + v[i] / 25 for v in (U, C, B, T))
+        ty, by = 30 + yt[i] / 25, 30 + Y[i + 2] / 25
+        r, cut = radius[i] / 25, trim[i] / 25
+        lo, hi = heights[i : i + 2]
+        label = page.get_textbox(tuple(v * 72 / 25.4 for v in (c - 29, 61.5, c, 67.5)))
+        check(
+            "".join(label.split())
+            == f"C{i + 3}" + line_reading(c - 30, horizontal=True),
+            "底稿 C 点横向厘米线",
+        )
+        has_point(segments, (u - 1, ty, u + 1, ty), "底稿上折点 U")
+        for y in (60, lo):
+            has_point(points, (c, y), "底稿 C")
+        for y in (by, hi):
+            has_point(squares, (b, y), "底稿 B")
+        has_point(segments, (t, by - 1.65, t, by + 0.22), "底稿下切点 T")
+        has_point(segments, (t, lo - 1.1, t, lo + 1.1), "底稿阶梯 T")
+        has_point(points, (t, hi), "底稿下界换级终点")
+        has_point(points, (t, by - r), "底稿下弧圆心")
+        delta = cut / m.sqrt(2)
+        has_point(points, (b - delta, by - delta), "底稿下弧斜切点")
+        if i:
+            has_point(points, (u - cut, ty + r), "底稿上弧圆心")
+            has_point(points, (u - cut, ty), "底稿上弧平切点")
+            has_point(points, (u + delta, ty + delta), "底稿上弧斜切点")
+
+
+def check_tile(page, index, source):
+    """核对所嵌四开原图、A4 裁窗及平移量，保证相邻页搭接 30 和 20 mm。"""
+    name = ("左上", "右上", "左下", "右下")[index]
+    required(
+        page.get_text(), [f"{index + 1}/4{name}", "26.5×18.5cm", "100%"], "底稿拼印"
+    )
+    forms = page.get_xobjects()
+    (wrapper,) = [v for v in forms if v[2] == 0]
+    (original,) = [v for v in forms if v[2] == wrapper[0]]
+    check(page.parent.xref_stream(original[0]) == source, "拼印底稿与四开底稿不一致")
+    frame = tuple(v * 25.4 / 72 for v in wrapper[3])
+    check(m.dist(frame, (16, 12.5, 281, 197.5)) < 0.001, "拼印裁窗移位")
+    dx, dy = 16 - 235 * (index % 2), 12.5 - 165 * (index // 2)
+    segments, *_ = paper_geometry(page)
+    has_point(segments, (dx, dy, dx + 500, dy), "拼印横向定位")
+    has_point(segments, (dx, dy, dx, dy + 350), "拼印纵向定位")
+    has_point(segments, (175, 203, 275, 203), "拼印横向校尺")
+    has_point(segments, (288, 55, 288, 155), "拼印纵向校尺")
+    for x, a in ((16, -1), (281, 1)):
+        for y, b in ((12.5, -1), (197.5, 1)):
+            has_point(segments, (x + a, y, x + 5 * a, y), "横裁标")
+            has_point(segments, (x, y + b, x, y + 5 * b), "纵裁标")
 
 
 def check_plot(page, data):
@@ -1309,13 +1436,8 @@ def check_plot(page, data):
             )
             x += width
 
-    def tenth(v):
-        return f"{v:.1f}".removesuffix(".0")
-
-    def half_grid(v):
-        result = round(v * 2) / 2
-        check(abs(result - v) <= 0.25, "手绘估读值偏离原值超过四分之一格")
-        return f"{result:g}"
+    def cm(v):
+        return f"{round(v / 10, 2):g}"
 
     main = [*range(0, 9800, 1000), 9800]
     extra = sorted([*range(500, 9800, 1000), 4900])
@@ -1325,13 +1447,13 @@ def check_plot(page, data):
             cells(
                 12 + 95 * col,
                 118.7,
-                [15, 18, 17, 17, 24],
+                [13, 17, 23, 16, 22],
                 5.67,
                 i,
                 [
-                    str(u // 25),
-                    f"{demand / 20:.2f}",
-                    half_grid(demand / 20),
+                    f"{u / 250:g}",
+                    f"{demand / 200:.3f}",
+                    line_reading(demand / 20),
                     str(u),
                     f"{demand:.2f}",
                 ],
@@ -1344,7 +1466,7 @@ def check_plot(page, data):
             [16, 22, 22, 23, 23, 23, 32, 25],
             6.1,
             i + 1,
-            [f"N{i + 3}", *[tenth(v / 25) for v in xy]],
+            [f"N{i + 3}", *[cm(v / 25) for v in xy]],
         )
     for i, row in enumerate(data["A"]["f"]["sec"]):
         mu = row["Mu"]
@@ -1355,18 +1477,18 @@ def check_plot(page, data):
         cells(
             12,
             206,
-            [21, 21, 18, 17, 28, 17, 17, 23, 24],
+            [20, 21, 17, 24, 26, 16, 16, 23, 23],
             6.35,
             i + 1,
             [
                 f"N1～N{i + 2}",
                 f"{mu:.2f}",
-                f"{mu / 20:.2f}",
-                half_grid(mu / 20),
+                f"{mu / 200:.3f}",
+                line_reading(mu / 20),
                 tag,
-                tenth(lo),
-                tenth(hi),
-                chr(97 + i) + tenth(full) if full else "—",
+                cm(lo),
+                cm(hi),
+                chr(97 + i) + cm(full) if full else "—",
                 f"{25 * full:.2f}" if full else "—",
             ],
         )
@@ -1385,7 +1507,7 @@ def check_plot(page, data):
     has_point(segments, (tx, 257.5, tx, level), "定位表示例 T3")
     required(
         page.get_text(),
-        [f"{chain}=9800", "四分点x=196，h≈107.04", "跨中x=392，h≈142.72", "实际弯矩"],
+        [f"{chain}=9800", "四分点x=19.6，h≈10.7", "跨中x=39.2，h≈14.27", "实际弯矩"],
         "手绘自检",
     )
 
@@ -1478,6 +1600,11 @@ def check_steps(folder, data):
     xs = sorted(main | {*range(20, 392, 40), 196})
     for x, row in zip(xs, model["points"], strict=True):
         fields(row, "分步图包络", x=x, h=M * phi(25 * x) / 20)
+        check(
+            isinstance(row.get("line"), int) and abs(row.get("offset", m.inf)) <= 5,
+            "分步图就近厘米线",
+        )
+        near(10 * row["line"] + row["offset"], row["h"], "分步图微调量", tol=0.05)
         check(row["main"] is (x in main), "分步图主点与加密点混淆")
     for row, section in zip(model["levels"], data["A"]["f"]["sec"], strict=True):
         mu = section["Mu"]
@@ -2061,6 +2188,8 @@ def pdfs(folder, data):
                 "M-01",
                 "左支座中心",
                 "正弯矩向下",
+                "每厘米200kN·m",
+                "每厘米250mm",
                 "抵抗弯矩图",
                 "水平段抗力下界",
                 "充分利用点",
@@ -2132,7 +2261,14 @@ def pdfs(folder, data):
             ],
         ),
     }
-    specs[BLANK] = (500, 350, 1, ["500mm", "350mm"])
+    specs[BLANK] = (500, 350, 1, ["50cm", "35cm"])
+    specs[DOTS] = (
+        500,
+        350,
+        1,
+        ["手绘定位底稿", "每大格1cm", "四分点", "跨中", "就近厘米线"],
+    )
+    specs[TILES] = (297, 210, 4, ["左右重叠3大格", "上下重叠2大格"])
     specs[PAPER] = (210, 297, 1, ["课程设计用纸", "教师批阅"])
     specs[PLOT] = (
         210,
@@ -2143,10 +2279,11 @@ def pdfs(folder, data):
             "M-01",
             "万崇文",
             "202401150107",
-            "端弯半径4.4、3.1",
-            "N7距顶3.4",
-            "上弧半径均为13.7",
-            "左退5.7",
+            "端弯半径0.44、0.31cm",
+            "N7距顶0.34cm",
+            "上弧半径1.37cm",
+            "左退0.57cm",
+            "就近厘米线",
         ],
     )
     specs[RULERS] = (
@@ -2159,11 +2296,16 @@ def pdfs(folder, data):
             "梁高竖尺",
             "前段",
             "后段",
-            "横向100mm",
-            "纵向100mm",
+            "横向10cm",
+            "纵向10cm",
+            "前段0至22cm",
+            "后段18至39.2cm",
             "1∶1",
         ],
     )
+    with pymupdf.open(folder / DOTS) as dots:
+        original = dots[0].read_contents()
+        nlabels = len(dots[0].get_texttrace())
     for name, (width, height, count, terms) in specs.items():
         with pymupdf.open(folder / name) as pdf:
             check(len(pdf) == count, f"{name} 页数错误，应为 {count} 页")
@@ -2181,12 +2323,20 @@ def pdfs(folder, data):
                 for ref, typ, *_ in page.get_fonts(full=True):
                     if typ != "n/a":
                         allfonts.add(ref)
-                for run in page.get_texttrace():
+                runs = page.get_texttrace()
+                for ri, run in enumerate(runs):
                     check(
                         all(gid != 0 and cc != 65533 for cc, gid, *_ in run["chars"]),
                         label + " 缺字",
                     )
                     x0, y0, x1, y1 = run["bbox"]
+                    if name == TILES and ri >= len(runs) - nlabels:
+                        # 拼印页内嵌整张四开图，PyMuPDF 也会返回裁窗外的不可见文字。
+                        clip = pymupdf.Rect(16, 12.5, 281, 197.5) * (72 / 25.4)
+                        bbox = pymupdf.Rect(run["bbox"])
+                        if not clip.intersects(bbox):
+                            continue
+                        check(clip.contains(bbox), label + " 拼缝切过文字")
                     check(
                         x0 >= -1
                         and y0 >= -1
@@ -2199,8 +2349,10 @@ def pdfs(folder, data):
                     check(len(text.split()) > 45, label + " 正文不足，请检查溢出")
                 if name in (PLAN, DETAIL):
                     drawing_page(page, data, name == PLAN)
-                if name in (MOMENT, BLANK):
-                    grid(page, data if name == MOMENT else None)
+                if name in (MOMENT, BLANK, DOTS):
+                    grid(page, None if name == BLANK else data, cm_only=name == DOTS)
+                if name == TILES:
+                    check_tile(page, j, original)
                 if name == PAPER:
                     check(len(page.get_drawings()) == 25, "课程设计用纸栏线数")
                 if name == PLOT:
@@ -2210,10 +2362,12 @@ def pdfs(folder, data):
             for xref in allfonts:
                 check(len(pdf.extract_font(xref)[3]) > 0, name + " 非标准字体未嵌入")
             expected = (
-                terms if name in (PAPER, BLANK, PLOT, RULERS) else identity + terms
+                terms
+                if name in (PAPER, BLANK, PLOT, RULERS, DOTS, TILES)
+                else identity + terms
             )
             flat = required("".join(words), expected, name)
-            if name in [PLAN, DETAIL, MOMENT, PAPER, BLANK, PLOT, RULERS]:
+            if name in [PLAN, DETAIL, MOMENT, PAPER, BLANK, PLOT, RULERS, DOTS, TILES]:
                 check(
                     pdf.xref_get_key(
                         pdf.pdf_catalog(), "ViewerPreferences/PrintScaling"
@@ -2267,7 +2421,7 @@ def pdfs(folder, data):
     check_steps(folder, data)
     print(
         f"文档回读通过。评分表 1 页、计算书 {specs[BOOK][2]} 页、{len(FIGURES)} 份制图素材、"
-        "四开米格图、A3 主图及详图、4 张手绘辅助和交互分步图。"
+        "四开米格图、A3 主图及详图、6 份手绘辅助 PDF（含 4 页拼印底稿）和交互分步图。"
     )
 
 
@@ -2540,12 +2694,15 @@ def main():
             PLAN,
             DETAIL,
             BLANK,
+            DOTS,
+            TILES,
             PLOT,
             RULERS,
             STEPS,
             PAPER,
-            "30、60、90、120",
-            "196、392",
+            "3、6、9、12",
+            "19.6cm",
+            "39.2cm",
             "手写",
             "第2组",
             "100%",
