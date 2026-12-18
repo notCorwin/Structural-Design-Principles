@@ -426,7 +426,7 @@ def main_detail(s, v):
         xx = X(r["B"])
         s.line(xx, y + r["y"] / sc, xx, bot + 0.8, 0.13, SUB, (0.72, 0.55), "dim")
     s.text(232, y + 11, "2N7  Φ28   N4～N6 上直段贴焊于 N7", 2.5, "r", INK)
-    s.text(232, y + 17, "N3～N6 弯曲内径 20d+12", 2.5, "r", INK)
+    s.text(232, y + 17, "N3～N6 斜直段与水平线成 45°，弯曲内径 20d+12", 2.5, "r", INK)
     s.text(232, y + 23, f"断开 u={ca}～{cb}", 2.5, "r", INK)
     s.text(63, y + 42, "B 为理论下折点", 2.5, "l", INK)
     s.text(63, y + 48, "N1～N7 均为整根", 2.5, "l", INK)
@@ -560,7 +560,6 @@ def shapes(s, v):
         bot = y + r["y"] / sc
         xx = (end + low) / 2
         s.text(xx + 1.56, (yp + bot) / 2 - 1.56, num(r["diag"], 1), 2.36, col=INK, angle=-45)
-        s.text(xx - 1.57, (yp + bot) / 2 + 1.57, "45°", 2.36, col=INK, angle=-45)
         if r["i"] != 3:
             s.text(x + (r["anchor"] + 340) / sc, yp - 2.0, "680", 2.32, col=INK)
         else:
@@ -606,7 +605,7 @@ def shapes(s, v):
         scale=sc,
         dec=1,
     )
-    s.text(58, 273.3, "N1、N2 端竖直段等长，端头抵 N7 下缘绑牢。", 2.5, "l", INK)
+    s.text(58, 273.3, "N1、N2 端竖肢相互侧焊，端头与 N7 绑扎定位。", 2.5, "l", INK)
     s.text(58, 279.9, "N1 竖直段上部省画，N1、N2 端弯详 S-02。", 2.5, "l", INK)
     # 横锚方向小样，近、远两根在立面上投影重合。
     for y, label, front in [(242.9, "近侧", True), (247.2, "远侧", False)]:
@@ -860,7 +859,7 @@ def detail_n3(s):
     for j, txt in enumerate(
         [
             "N3 下弯位于纵竖平面，两端横锚伸向同侧翼板。",
-            "空间弯折处不得施焊。",
+            "N3 仅在横直段与 N13 双面贴焊，弧段不得施焊。",
             "上弧长 372.28，下弧长 186.14，斜直段净长 1569.28。",
         ]
     ):
@@ -919,11 +918,11 @@ def detail_hoop(s):
     s.text(366, 85.1, "+z 钩", 2.5, col=INK)
     for j, txt in enumerate(
         [
-            "弯曲内径 37.5，竖肢轴线 |z|=62。",
+            f"弯曲内径 37.5，竖肢轴线 |z|={d.leg:g}。单钩偏转 {d.yaw}° 使两钩尾错开。",
             "从左端起编号，偶数道改由 -z 侧钩向跨中偏转。",
             "跨中第 91 道向 +u 转钩。底部圆角包 N1。",
             "上、下圆弧极值 y=63.25、1469.25，竖肢直长 1360.5。",
-            "侧筋绑于竖肢外侧，N9、N10 均为 |z|=69.5。",
+            f"N9、N10 绑在箍肢外侧，|z|={d.zs(6):g}，避开 N4～N6 斜段。",
         ]
     ):
         s.text(291, 103.8 + j * 5.6, txt, 2.5, "l", INK, limit=113)
@@ -987,7 +986,7 @@ def detail_end(s):
     s.cad_dx(X(-111.1), x, 187.5, 183.5, scale=5, dec=1)
     s.cad_dx(X(-79), x, 193.1, 190, scale=5)
     s.lead((X(150), Y(d.top)), (123, 165), 143, "N7  Φ28", col=INK)
-    s.lead((X(-79), Y(d.endtop)), (92, 182), 139, "齐顶 y=101.8，端头绑牢", col=INK)
+    s.lead((X(-79), Y(d.endtop)), (92, 182), 139, f"端头 y={d.endtop:g}，与 N7 绑扎定位", col=INK)
     s.lead((X(d.xc - d.r2), Y(1325)), (92, 205), 129, "N2   R77.5", col=INK)
     s.lead((X(d.xc - 0.8 * d.r1), Y(d.yc + 0.6 * d.r1)), (92, 214), 129, "N1   R109.6", col=INK)
     s.lead((X(d.xc), Y(d.Y[0])), (95, 232.5), 139, "水平段切点 u=-1.5", col=INK)

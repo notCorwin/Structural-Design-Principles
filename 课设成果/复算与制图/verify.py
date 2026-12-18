@@ -507,6 +507,9 @@ def oblique(q):
         i = sum(u > x + 1e-6 for x in T)
         y = h0[sum(t > x for x in T)]
         vc = vcon(y, ratio[i], 125)
+        # 由配箍分段独立判断。十二个起点均在 146 及其后，前两段不越过 2300。
+        local_step = 80 if t <= 2300 else 125
+        local_vc = vcon(y, ratio[i], local_step)
         mv = M * phi(t) * 1e3 / (shear(t) * y)
         near(t - u, 0.6 * min(3, mv) * y, tag + " 水平投影回代")
         hits = []
@@ -542,6 +545,9 @@ def oblique(q):
             vsb=vs,
             vu=vc + vs,
             margin=vc - shear(t),
+            svLocal=local_step,
+            vcsLocal=local_vc,
+            marginLocal=local_vc - shear(t),
         )
         for step in r["trace"]:
             near(
@@ -549,6 +555,10 @@ def oblique(q):
                 step["t"] - u - min(1.8 * step["h0"], 600 * step["M"] / step["V"]),
                 tag + " 投影迭代",
             )
+    for method, field, start in (("uniformIndex", "margin", 146), ("localIndex", "marginLocal", 750)):
+        critical = min(s["checks"], key=lambda row: row[field])
+        check(critical[field] > 0 and critical["s"] == start, method + " 抗剪控制起点或余量异常")
+        check(s[method] == s["checks"].index(critical), method + " 抗剪控制行错误")
 
 
 def equilibrium(q):
@@ -633,6 +643,9 @@ def equilibrium(q):
         pts = (lo + (hi - lo) * index / count for index in range(count + 1))
         minimum = min(moment(v) - M * phi(v) for v in pts)
         near(row["gap"], minimum, "斜截面下界与连续采样比较", tol=0.0001)
+    governing = min(j["intervals"], key=lambda row: row["gap"])
+    near(governing["t"], T[1], "斜截面抗弯控制位置")
+    near(j["margin"], governing["mr"] - governing["m"], "斜截面抗弯最小余量")
     node = q["node"]
     z = h0[0] - 75
     R = M * 2e3 / H
@@ -797,6 +810,8 @@ def deck_and_access(g, q):
         "腹板通长及端区腰筋坐标",
     )
 
+    fields(g, "腰筋布置", sideArea=162 * m.pi, endshort=2800, waistCover=27)
+
     def fewest(points, first, last):
         return min(
             bisect_left(points, x + 1000) - bisect_left(points, x)
@@ -824,6 +839,7 @@ def deck_and_access(g, q):
         supportGap=41.4,
         sideMax=130,
         denseMax=65,
+        insideGap=(54.5 - 39.25) - (7 + 35.8) / 2,
     )
     for group, val in [
         ("N11-N11", 76.1),
@@ -877,7 +893,7 @@ def deck_and_access(g, q):
     check(max_pitch == 113, "最大试插间距")
     return [
         ("腹板通长腰筋间距", 130, 200, "≤", "mm"),
-        ("端部腰筋合成间距", 65, 150, "≤", "mm"),
+        ("端部腰筋合成间距（上限核对）", 65, 150, "≤", "mm"),
         ("翼板横筋公称直径", 12, 10, "≥", "mm"),
         ("翼板分布筋公称直径", 8, 8, "≥", "mm"),
         ("翼板横筋间净距（加严）", 76.1, 40, "≥", "mm"),
@@ -953,6 +969,7 @@ def numbers(data):
         V0=489.25,
         Vh=131.81,
         gamma=1.0,
+        gammaL=1.0,
         fcd=16.1,
         ftd=1.52,
         E=31500,
@@ -1118,6 +1135,8 @@ def numbers(data):
         "N11 平切尾端至斜底净厚",
     )
     for name, value, limit, op, unit in [
+        ("斜截面抗剪余量（统一箍距）", min(r["vcs"] - r["V"] for r in q["s"]["checks"]), 0, "≥", "kN"),
+        ("斜截面抗弯下界", q["j"]["margin"], 0, "≥", "kN·m"),
         ("焊位试拼外包至非母筋净隙下界", leg_gap - sag, 0, ">", "mm"),
         ("焊位试拼外包至混凝土表面净厚", weld_cover, 25, "≥", "mm"),
         ("不同焊位试拼外包间净距", weld_gap, 0, ">", "mm"),
@@ -1145,6 +1164,7 @@ def numbers(data):
         q["det"],
         "翼缘",
         width=230,
+        need=0.004 * 230 * (80 + 40 * 230 / 950),
         n=2,
         avail=32 * m.pi,
         wingArea=80 * m.pi,
@@ -1705,6 +1725,12 @@ def drawing_cells(data, first, read):
     ):
         check(not read(*zone).strip(), f"图纸预留格 {zone} 应为空白")
     if first:
+        required(read(180, 162, 235, 167), ["N3～N6斜直段与水平线成45°"], "S-01 弯起角度")
+        required(
+            read(56, 271, 120, 276),
+            ["N1、N2端竖肢相互侧焊", "端头与N7绑扎定位"],
+            "S-01 梁端定位",
+        )
         steel = data["g"]["steel"]
         for i, r in enumerate(steel["rows"]):
             cells(
@@ -1741,6 +1767,13 @@ def drawing_cells(data, first, read):
             ],
         )
         return
+    required(read(164, 118, 265, 123), ["横直段与N13双面贴焊", "弧段不得施焊"], "S-02 横锚")
+    required(read(91, 177, 141, 183), ["端头y=101.8，与N7绑扎定位"], "S-02 端头")
+    required(
+        read(289, 101, 405, 129),
+        ["单钩偏转16°使两钩尾错开", "N9、N10绑在箍肢外侧", "避开N4～N6斜段"],
+        "S-02 箍肢与腰筋",
+    )
     for i in range(4):
         a = U[i] - trim[i]
         start = U[i] + (radius[i] if i == 0 else trim[i]) / m.sqrt(2)
@@ -2128,6 +2161,55 @@ def check_destination(pdf, link, heading):
     check(abs(y - destination["to"].y) < 0.1, "跳转位置与书签不符 " + title)
 
 
+def check_references(pdf, start):
+    """从 PDF 回读条文文字和目标页。一个链接可能按中西文字体拆成多个矩形。"""
+    ministry = "https://xxgk.mot.gov.cn/"
+    samr = "https://openstd.samr.gov.cn/bzgk/std/newGbInfo?hcno="
+    concrete = ministry + "jigou/glj/202006/P020230330561291441977.pdf"
+    loads = ministry + "2020/jigou/glj/202006/P020240327350422059754.pdf"
+    highway = ministry + "2020/jigou/glj/202006/P020230628577830212881.pdf"
+    durability = ministry + "2020/jigou/glj/202006/P020200623699149151377.pdf"
+    plain = samr + "47B1573A1FBA680A92EF49BC33BEA59F"
+    ribbed = samr + "B54C4769E4CA87CFF4F0E6D00C20AFF8"
+    targets = {
+        concrete: {
+            15: "第3章", 22: "第4.3.3条", 31: "第5.2.1～5.2.3条",
+            34: "第5.2.8～5.2.10条", 35: "式5.2.9-2", 36: "第5.2.11～5.2.13条",
+            39: "式5.2.13-2", 40: "第5.2.14条", 69: "第6.4.2～6.4.5条",
+            72: "第6.5.1、6.5.2条", 73: "第6.5.3～6.5.5条", 78: "第7.2.4条",
+            79: "第7.2.5、7.2.6条", 104: "表9.1.1", 105: "表9.1.4",
+            106: "表9.1.5", 108: "第9.1.12条", 109: "第9.2.2、9.2.4条",
+            112: ["第9.3.3条", "第9.3.4、9.3.6条", "第9.3.7条"],
+            113: "第9.3.8～9.3.10条", 114: ["第9.3.11条", "第9.3.12条"],
+        },
+        loads: {23: "第4.1.5条", 25: "第4.1.6条", 26: "第4.1.10条及表4.2.1"},
+        highway: {28: "表6.0.11"},
+        durability: {20: "表4.4.2", 41: "表6.3.1"},
+    }
+    expected = {
+        f"{url}#page={number}": [terms] if isinstance(terms, str) else terms
+        for url, pages in targets.items()
+        for number, terms in pages.items()
+    }
+    expected[plain] = ["GB1499.1—2024"]
+    expected[ribbed] = ["GB1499.2—2024", "表3"]
+    actual = defaultdict(str)
+    for page in pdf.pages(start, len(pdf) - 1):
+        for link in page.get_links():
+            if "uri" in link:
+                actual[link["uri"]] += page.get_textbox(link["from"])
+    check(actual.keys() == expected.keys(), "正文规范链接缺失或页码改变 " + str(actual.keys() ^ expected.keys()))
+    for uri, terms in expected.items():
+        required(actual[uri], terms, "规范链接 " + uri)
+    refs = [link for link in pdf[-1].get_links() if "uri" in link]
+    urls = list(dict.fromkeys(link["uri"] for link in sorted(refs, key=lambda l: l["from"].y0)))
+    check(urls == [concrete, loads, highway, durability, plain, ribbed], "参考文献来源或顺序不符")
+    for i, link in enumerate(refs):
+        for other in refs[:i]:
+            if other["uri"] != link["uri"]:
+                check(not link["from"].intersects(other["from"]), "参考文献的链接区域互相遮挡")
+
+
 def check_book(pdf, words, data):
     """按目录逐章回读。核对成册页码、跳转位置及各表的行列顺序。"""
     a, g = data["A"], data["g"]
@@ -2135,8 +2217,10 @@ def check_book(pdf, words, data):
     mid = f["sec"][-1]
     bending = min(f["tests"], key=lambda row: row["Mu"] - row["M"])
     shear = min(s["checks"], key=lambda row: row["vcs"] - row["V"])
+    local = min(s["checks"], key=lambda row: row["vcsLocal"] - row["V"])
     flex_margin = f"{bending['Mu'] - bending['M']:.2f}kN·m"
     shear_margin = f"{shear['vcs'] - shear['V']:.2f}kN"
+    local_margin = f"{local['vcsLocal'] - local['V']:.2f}kN"
     required(
         words[0],
         [
@@ -2164,7 +2248,10 @@ def check_book(pdf, words, data):
             "HPB300",
             "100年",
             "Ⅱ类环境",
-            "二级",
+            "结构重要性等级为二级",
+            "结构重要性系数𝛾0=1.0",
+            "JTGB01表6.0.11",
+            "荷载调整系数𝛾𝐿=1.0",
             "基本组合",
             "频遇组合",
             "准永久组合",
@@ -2181,6 +2268,9 @@ def check_book(pdf, words, data):
             f"{f['trial'][1]['Mu']:.2f}kN·m",
             f"{f['trial'][1]['w']:.4f}",
             "8Φ32、2Φ25、2Φ22",
+            "架立筋N7取2Φ28",
+            "N7承受吊点负弯矩产生的拉力",
+            "单侧偏转16°使钩尾错开",
             "".join(f"{y:.2f}" for y in Y),
             "42.7",
             "26.75",
@@ -2191,7 +2281,7 @@ def check_book(pdf, words, data):
             "底部保护层厚度均满足要求",
             "跨中和支点均满足最小配筋率要求",
         ],
-        "腹筋设计": [
+        "腹筋与构造钢筋设计": [
             "图2半跨剪力包络",
             f"{s['cap']:.2f}",
             f"{s['lim']:.2f}",
@@ -2201,6 +2291,18 @@ def check_book(pdf, words, data):
             "最小配箍率也满足要求",
             "无需另设斜筋",
             f"{len(ties)}道",
+            "腹板与翼板构造钢筋",
+            "通长腰筋N9取9Φ6",
+            f"两侧共{g['sideArea']:.2f}mm²",
+            "N109Φ6，与N9错开65",
+            "腰筋绑在箍肢外侧",
+            "横筋N11取197Φ12",
+            "纵向分布筋N12取14Φ8",
+            f"最大间距分别为{a['det']['cross']}、{a['det']['spacing']}",
+            f"{a['det']['wingArea']:.2f}mm²",
+            f"{a['det']['avail']:.2f}mm²",
+            f"{a['det']['need']:.2f}mm²",
+            "1根Φ22横筋N13，与N3等径，长1530",
         ],
         "沿梁正截面与斜截面抗弯复核": [
             "抵抗弯矩图",
@@ -2211,6 +2313,12 @@ def check_book(pdf, words, data):
             "各排弯起位置均满足要求",
             flex_margin,
             "第5.2.14条",
+            "与N13双面贴焊，每面110",
+            "端头抵N7下缘绑扎定位，不计绑丝传力",
+            "锚固验算不计焊缝的附加抗力",
+            f"剪压端在{T[1]:.2f}mm的支座侧时控制",
+            f"可用斜直长{a['j']['straight3']:.2f}>726",
+            f"抗弯余量下限为{a['j']['margin']:.2f}kN·m",
         ],
         "斜截面抗剪复核": [
             "斜截面水平投影",
@@ -2218,6 +2326,10 @@ def check_book(pdf, words, data):
             f"{len(s['checks'])}处斜截面",
             f"{shear['t']:.2f}mm",
             shear_margin,
+            f"{shear['s']:g}、220mm两处取{shear['svLocal']}mm",
+            f"均增至{shear['vcsLocal']:.2f}kN",
+            f"{local['s']:g}mm处控制",
+            local_margin,
         ],
         "施工阶段应力验算": [
             "起吊内力",
@@ -2254,7 +2366,9 @@ def check_book(pdf, words, data):
             "参考文献",
             "JTG3362—2018",
             "JTGD60—2015",
+            "JTGB01—2014",
             "JTG/T3310—2019",
+            "GB1499.1—2024",
             "GB1499.2—2024",
         ],
     }
@@ -2277,7 +2391,7 @@ def check_book(pdf, words, data):
 
     # 章内可以换页。按相邻两章的起页划分，逐章核对计算和表格。
     starts = [pg for _, pg in numbered] + [len(pdf) + 1]
-    formulas = (9, 21, 16, 4, 5, 18, 23, 5)
+    formulas = (9, 21, 16, 4, 7, 18, 23, 5)
     body = {}
     for i, ((first, after), terms, count) in enumerate(
         zip(pairwise(starts), chapters.values(), formulas, strict=True), 1
@@ -2291,6 +2405,7 @@ def check_book(pdf, words, data):
             f"{title} 三行等号对齐的公式应有 {count} 组，实有 {found} 组",
         )
 
+    check("一级公路" not in body[1], "第 1 章引入了额外的公路等级假设")
     # 单独核对设计总结，避免正文的表格或算式掩盖漏写的结论。
     summary = body[8].partition("设计总结")[2].partition("参考文献")[0]
     required(
@@ -2300,8 +2415,9 @@ def check_book(pdf, words, data):
             "8Φ32、2Φ25、2Φ22",
             f"{len(ties)}道双肢φ8箍筋",
             f"{bending['name']}下切点支座侧抗弯余量最小，为{flex_margin}",
-            f"距支座中心{shear['s']:g}mm的变箍处抗剪余量最小，为{shear_margin}",
-            "斜截面抗弯满足免算条件",
+            f"统一按125mm箍距，最小抗剪余量为{shear_margin}（距支座{shear['s']:g}mm）",
+            f"按各投影段最大实配箍距，最小余量为{local_margin}（距支座{local['s']:g}mm）",
+            "斜截面抗弯分段复核通过",
             "起吊正应力和主拉应力均满足要求",
             f"最大裂缝宽度{max(row['w'] for row in f['widths']):.4f}mm",
             f"可变作用长期挠度{w['wq']:.2f}mm",
@@ -2324,7 +2440,7 @@ def check_book(pdf, words, data):
 
     index = pdf[1]
     links = sorted(index.get_links(), key=lambda item: item["from"].y0)
-    check(len(links) == len(toc) - 1 == 43, "目录与书签条数不符")
+    check(len(links) == len(toc) - 1 == 44, "目录与书签条数不符")
     for link, heading in zip(links, toc[1:]):
         _, title, pg, dest = heading
         check_destination(pdf, link, heading)
@@ -2338,20 +2454,7 @@ def check_book(pdf, words, data):
                 section = page.get_textbox(link["from"]).strip()
                 check(section in sections, "正文引用未知节号 " + section)
                 check_destination(pdf, link, sections[section])
-    refs = {
-        link["uri"].split("#")[0]
-        for page in pdf
-        for link in page.get_links()
-        if "uri" in link
-    }
-    check(
-        len(refs) == 3
-        and all(
-            u.startswith("https://xxgk.mot.gov.cn/") and u.endswith(".pdf")
-            for u in refs
-        ),
-        "交通运输部条文来源缺失",
-    )
+    check_references(pdf, starts[0] - 1)
 
     def values(*items):
         return "".join("—" if x is None else f"{x:.2f}" for x in items)
@@ -2934,7 +3037,7 @@ def main():
     folder = ROOT.parent
     for path in release_files(folder).values():
         check(path.is_file() and path.stat().st_size > 0, f"缺少文件 {path.name}")
-    required(
+    guide_text = required(
         (folder / GUIDE).read_text(encoding="utf-8"),
         [
             BOOK,
@@ -2952,6 +3055,13 @@ def main():
             "3、6、9、12",
             "19.6cm",
             "39.2cm",
+            "S-01为课程主图",
+            "S-02是补充图",
+            "N3横向锚固",
+            "不计绑丝传力",
+            "外包轮廓将重叠6.15mm",
+            "统一取125mm箍距，距支座146mm处余量最小，为82.12kN",
+            "按各投影段最大实配箍距，距支座750mm处余量最小，为169.88kN",
             "手写",
             "第2组",
             "100%",
@@ -2961,6 +3071,7 @@ def main():
         ],
         "使用说明",
     )
+    check("一级公路" not in guide_text, "使用说明中的公路等级假设未移除")
     pdfs(folder, data)
     cad(folder, data)
     if args.zip:

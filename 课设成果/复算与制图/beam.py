@@ -64,7 +64,8 @@ def loads():
     bf = min(L / 3, bi, b + 2 * haunch + 12 * edge)
     A = b * h + (bi - b) * hf
     G = d.G0
-    m0 = 1.2 * G + 1.4 * (d.Qi + 0.75 * d.P)
+    gammaL = 1.0  # 100 年设计使用年限对应的汽车、人群荷载调整系数
+    m0 = 1.2 * G + 1.4 * gammaL * (d.Qi + 0.75 * d.P)
     Md = gamma * m0
     Ms = G + 0.7 * d.Q + 0.4 * d.P
     Ml = G + 0.4 * (d.Q + d.P)
@@ -74,6 +75,7 @@ def loads():
         edge=edge,
         grade=grade,
         gamma=gamma,
+        gammaL=gammaL,
         name=name,
         fcu=int(grade[1:]),
         hf=hf,
@@ -299,6 +301,12 @@ def projection(p, sec, s):
     raise ValueError(f"投影方程在起点 {s} 无根，应检查跨越弯点的分段")
 
 
+def projection_pitch(start, end):
+    """取与斜截面水平投影有正长度交集的箍筋间隔，排除仅在端点相接的间隔。"""
+    require(0 <= start < end <= H, "斜截面水平投影超出半跨")
+    return max(v - u for u, v in itertools.pairwise(d.one_ties) if u < end and v > start)
+
+
 def shear(p, flex):
     sec = flex["sec"]
     end, mid = sec[0], sec[-1]
@@ -395,6 +403,9 @@ def shear(p, flex):
         sbarea = sum(row["A"] for row in hits)
         vsb = 0.75e-3 * fs * sum(row["A"] * row["sn"] for row in hits)
         vc = vcs(r["h0"], foot["pc"], sv2)
+        local_step = projection_pitch(s, r["t"])
+        local_vc = vcs(r["h0"], foot["pc"], local_step)
+        require(local_vc >= vc, "投影内实配箍距超过统一验算箍距")
         checks.append(
             dict(
                 name=title,
@@ -408,6 +419,9 @@ def shear(p, flex):
                 vsb=vsb,
                 vu=vc + vsb,
                 margin=vc - r["V"],
+                svLocal=local_step,
+                vcsLocal=local_vc,
+                marginLocal=local_vc - r["V"],
                 **r,
             )
         )
@@ -466,6 +480,8 @@ def shear(p, flex):
         "shares": shares,
         "lower": lower,
         "checks": checks,
+        "uniformIndex": min(range(len(checks)), key=lambda i: checks[i]["margin"]),
+        "localIndex": min(range(len(checks)), key=lambda i: checks[i]["marginLocal"]),
         "strong": min(r["margin"] for r in lower),
     }
 
@@ -714,6 +730,8 @@ def details(p):
         "arcGap": axis - (OD[12] + OD[22]) / 2,
         "sideMax": max(y - x for x, y in itertools.pairwise(d.side_y)),
         "denseMax": max(y - x for x, y in itertools.pairwise(sorted(d.side_y + d.extra_y))),
+        # 假定 Φ6 腰筋改贴箍肢内侧，在 N4 斜直段穿过同一高度处的横向净距。
+        "insideGap": d.leg - dt / 2 - OD[6] - d.z - OD[D[3]] / 2,
     }
     return {
         "deck": deck,
@@ -874,7 +892,7 @@ def design():
     at_least("最小配箍率", av / (sv2 * b) * 100, 0.14, "%")
     at_least("各排弯起筋面积余量", min(q["have"] - q["req"] for q in s["shares"]), 0, "mm²")
     at_least("分区不计弯筋抗剪余量", s["strong"], 0, "kN")
-    at_least("斜截面抗剪余量", min(row["margin"] for row in s["checks"]), 0, "kN")
+    at_least("斜截面抗剪余量（统一箍距）", s["checks"][s["uniformIndex"]]["margin"], 0, "kN")
     at_most("投影方程残差", max(abs(row["res"]) for row in s["checks"]), 1e-6)
     at_least("均布同工况投影不计弯筋最小余量", min(x["margin"] for x in s["paired"]), 0, "kN")
     at_most("均布同工况投影方程残差", max(abs(x["res"]) for x in s["paired"]), 1e-6)
@@ -912,7 +930,7 @@ def design():
     at_most("翼板全宽纵向分布筋间距", det["spacing"], 200)
     deck = det["deck"]
     at_most("腹板通长腰筋间距", deck["sideMax"], min(200, b))
-    at_most("端部腰筋合成间距", deck["denseMax"], 150)
+    at_most("端部腰筋合成间距（上限核对）", deck["denseMax"], 150)
     at_least("翼板横筋公称直径", d.schedule()["rows"][10]["d"], 10)
     at_least("翼板分布筋公称直径", d.schedule()["rows"][11]["d"], 8)
     at_least("翼板横筋间净距（加严）", deck["crossGap"], 40)

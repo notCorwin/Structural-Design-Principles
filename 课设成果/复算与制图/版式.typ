@@ -53,7 +53,7 @@
  show heading: it => {
    let title = heading-text(it)
    let (size, color, above, below) = (
-     (17pt, ink, 24pt, 12pt),
+     if it.has("label") and it.label in (<summary>, <refs>) {(16pt, ink, 14pt, 8pt)} else {(17pt, ink, 24pt, 12pt)},
      (12.5pt, accent, 18pt, 9.5pt),
      (11.5pt, ink, 13pt, 6pt),
      (10.6pt, gray, 10pt, 5pt),
@@ -134,7 +134,7 @@ $)
     let styled = if level == 1 {sans(title,sz:11pt,b:true,color:accent)}
       else if level == 2 {sans(title,sz:10pt,b:true)}
       else {sans(title,sz:9.5pt,color:if level==3 {ink} else {gray})}
-    if i > 0 and level == 1 {v(1.1mm)}
+    if i > 0 and level == 1 {v(.8mm)}
     link(target,block(width:100%,above:0pt,below:0pt,height:(5.95mm,5.1mm,4.85mm,4.8mm).at(level - 1))[
       #align(left+horizon)[
         #h((level - 1) * 4.5mm)#styled

@@ -125,6 +125,22 @@ class NumericalTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "裁窗|定位"):
                 verify.check_tile(pdf[0], 0, source)
 
+    def test_material_chapter_link(self):
+        """只在内存中把材料章链接改回符号页，须能发现页码错误。"""
+        try:
+            import pymupdf
+        except ImportError:
+            self.skipTest("计算书链接回读需要 PyMuPDF")
+        with pymupdf.open(pr.ROOT.parent / pr.BOOK) as pdf:
+            page = pdf[6]
+            links = [item for item in page.get_links() if item.get("uri", "").endswith("#page=15")]
+            self.assertTrue(links)
+            for item in links:
+                pdf.xref_set_key(item["xref"], "A/URI", "(" + item["uri"].replace("#page=15", "#page=14") + ")")
+            pdf.reload_page(page)
+            with self.assertRaisesRegex(ValueError, "页码改变"):
+                verify.check_references(pdf, 6)
+
     def test_group_2(self):
         for attr, v in [
             ("砼等级", "C30"),
@@ -191,6 +207,7 @@ class NumericalTests(unittest.TestCase):
             ("A", "j", "samples", -1, "trueX"),
             ("A", "j", "samples", -1, "trueMr"),
             ("A", "j", "straight3"),
+            ("A", "j", "margin"),
             ("A", "j", "intervals", 1, "gap"),
             ("A", "node", "C"),
             ("A", "c", "rows", 4, "real", "Icr"),
@@ -238,6 +255,12 @@ class NumericalTests(unittest.TestCase):
             ("A", "spatial", "limits", "maxSize"),
             ("g", "seams", "endCenters", 1),
             ("g", "sv1"),
+            ("A", "s", "checks", 0, "svLocal"),
+            ("A", "s", "checks", 1, "vcsLocal"),
+            ("A", "s", "checks", 2, "marginLocal"),
+            ("A", "s", "uniformIndex"),
+            ("A", "s", "localIndex"),
+            ("A", "det", "deck", "insideGap"),
         ]
         for path in mutations:
             with self.subTest(path=path):
@@ -253,6 +276,7 @@ class NumericalTests(unittest.TestCase):
     def test_design_inputs(self):
         for key, value in [
             ("gamma", 1.1),
+            ("gammaL", 1.1),
             ("grade", "C30"),
             ("edge", 81),
             ("name", "三级"),
@@ -357,6 +381,16 @@ class NumericalTests(unittest.TestCase):
         v = self.data["A"]["s"]["checks"][2]
         self.assertTrue(0 < v["vsb"] < v["graphic"])
         self.assertAlmostEqual(v["vsb"], 45.95342786, 6)
+
+    def test_projection_pitch_and_governing_sections(self):
+        self.assertEqual(beam.projection_pitch(146, 220), 74)
+        self.assertEqual(beam.projection_pitch(146, 2300), 80)
+        self.assertEqual(beam.projection_pitch(146, 2300.1), 125)
+        s = self.data["A"]["s"]
+        self.assertEqual([r["svLocal"] for r in s["checks"]], [80, 80] + [125] * 10)
+        uniform, local = (s["checks"][s[k]] for k in ("uniformIndex", "localIndex"))
+        self.assertEqual((uniform["s"], round(uniform["margin"], 2)), (146, 82.12))
+        self.assertEqual((local["s"], round(local["marginLocal"], 2)), (750, 169.88))
 
     def test_mirror_length(self):
         for i in range(1, 8):

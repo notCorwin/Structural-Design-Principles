@@ -56,10 +56,13 @@
 #let dur(pg,t) = refn(code4,pg,t)
 #let end = A.f.sec.first()
 #let sh = A.s
+#let det = A.det
 #let lift = A.c
 #let wa = A.f.widths.last()
 #let r = A.w
 #let steel = g.steel
+#let bar(i) = steel.rows.at(i - 1)
+#let spec(i) = [#(bar(i).num)Φ#(bar(i).d)]
 #let pos = lift.rows.last()
 #let bend = g.bends.first()
 #let share = sh.shares.first()
@@ -75,19 +78,21 @@
   ($h'_f$, $(h'_1+h'_2)/2$, $(#P.edge + #g.root)/2$, $#P.hf " mm"$),
   ($A_c$, $b h+(b_i-b) h'_f$, $#g.b times #g.h+(#g.bi - #g.b) times #P.hf$, $#f(P.A,0) " mm"^2$),
 )
-按 #jt(22,[JTG 3362 第 4.3.3 条])，将翼板超过端厚的部分视为承托。单侧承托计入宽度和受压翼缘有效宽度分别为
+按 #jt(22,[JTG 3362 第 4.3.3 条])，翼板增厚部分按承托计，求单侧计入宽度及受压翼缘有效宽度。
 #pair(
   ($b_h$, $min((b_i-b)/2,3(h'_2-h'_1))$, $min((#g.bi - #g.b)/2,3(#g.root - #P.edge))$, $#P.haunch " mm"$),
   ($b'_f$, $min(L/3,b_i,b+2b_h+12h'_1)$, $min(#v2(g.L/3),#g.bi,#g.b+2 times #P.haunch+12 times #P.edge)$, $#P.bf " mm"$),
 )
-按 #jt(14,[JTG 3362 第 3 章])，#P.grade 混凝土 $f_("ck")=#v1(P.fck)$，$f_("tk")=#v2(P.ftk)$，$f_("cd")=#v1(P.fcd)$，$f_("td")=#v2(P.ftd)$，$E_c=#f(P.E,0)$。#info.main 主筋 $f_("sk")=400$，$f_("sd")=#g.fs$，$E_s=#g.Es$。#info.tie 箍筋 $f_("sk")=300$，$f_("sv")=#g.fv$。
+按 #jt(15,[JTG 3362 第 3 章])，#P.grade 混凝土 $f_("ck")=#v1(P.fck)$，$f_("tk")=#v2(P.ftk)$，$f_("cd")=#v1(P.fcd)$，$f_("td")=#v2(P.ftd)$，$E_c=#f(P.E,0)$。#info.main 主筋 $f_("sk")=400$，$f_("sd")=#g.fs$，$E_s=#g.Es$。#info.tie 箍筋 $f_("sk")=300$，$f_("sv")=#g.fv$。
 
-设计使用年限 #info.life 年。#(info.env)类环境按微冻、中度饱水、无盐取Ⅱ-C（#dur(20,[JTG/T 3310 表 4.4.2])）。按 #jt(104,[JTG 3362 表 9.1.1])，工厂预制最外层保护层由 30 mm 减为 25 mm，各筋净厚还须不小于公称直径。
+#(info.env)类环境按微冻、中度饱水、无盐取Ⅱ-C（#dur(20,[JTG/T 3310 表 4.4.2])）。按工厂预制布筋，最外层保护层以 25 mm 控制，各筋净厚不小于公称直径（参照 #jt(104,[JTG 3362 表 9.1.1])）。
 
 == 跨中弯矩
-结构重要性等级#info.grade，$gamma_0=1.0$。按一级公路中桥设计（#jm(5,[JTG D60 表 1.0.5])），$gamma_L=1.0$。按 #jm(23,[第 4.1.5、4.1.6 条])，汽车为主导可变作用。以 $G$、$P$ 表示恒载、人群荷载跨中弯矩，$Q_I$、$Q$ 分别表示计及和不计冲击的汽车荷载跨中弯矩。基本组合、频遇组合及准永久组合依次为
+按 #jm(23,[JTG D60 第 4.1.5 条])，结构重要性等级为#info.grade，取结构重要性系数 $gamma_0=#v1(P.gamma)$。设计使用年限为 #info.life 年，参照 #box[#refn(code3,28,[JTG B01 表 6.0.11])]，取可变作用的荷载调整系数 $gamma_L=#v1(P.gammaL)$。
+
+汽车荷载为主导可变作用。$G$、$P$ 为恒载和人群荷载弯矩，$Q_I$、$Q$ 为计及和不计冲击的汽车荷载弯矩。基本组合及 #jm(25,[JTG D60 第 4.1.6 条])的频遇组合、准永久组合依次为
 #steps($M_*$, $gamma_0 [1.2G+1.4 gamma_L (Q_I+0.75P)]$,
-  $#v1(P.gamma) times [1.2 times #v2(g.G)+1.4 times 1.0 times (#v2(g.Qi)+0.75 times #v2(g.P))]$, $#v4(P.Md) " kN·m"$)
+  $#v1(P.gamma) times [1.2 times #v2(g.G)+1.4 times #v1(P.gammaL) times (#v2(g.Qi)+0.75 times #v2(g.P))]$, $#v4(P.Md) " kN·m"$)
 #pair(
   ($M_s$, $G+0.7Q+0.4P$, $#v2(g.G)+0.7 times #v2(g.Q)+0.4 times #v2(g.P)$, $#v2(P.Ms) " kN·m"$),
   ($M_l$, $G+0.4(Q+P)$, $#v2(g.G)+0.4 times (#v2(g.Q)+#v2(g.P))$, $#v2(P.Ml) " kN·m"$),
@@ -104,7 +109,7 @@ $u$ 自支座中心向跨中量，$y$ 自梁顶向下量。各组合弯矩由支
 #pagebreak()
 = 跨中正截面设计与复核 <flexure>
 == 所需纵筋面积
-焊接骨架选 φ8 箍筋。按保护层厚度 $c_min$、箍筋直径 $d_v$ 和梁高初估受拉钢筋重心位置。
+选 φ#g.dt 光圆箍筋（#link(plain-steel)[GB 1499.1—2024]）。按保护层厚度 $c_min$、箍径 $d_v$ 和梁高初估受拉钢筋重心位置。
 #pair(
   ($a_(s,0)$, $c_min+d_v+0.07h$, $25+#g.dt+0.07 times #g.h$, $#f(g.h - A.f.guess,0) " mm"$),
   ($h_(0,0)$, $h-a_(s,0)$, $#g.h - #f(g.h - A.f.guess,0)$, $#A.f.guess " mm"$),
@@ -125,7 +130,7 @@ $u$ 自支座中心向跨中量，$y$ 自梁顶向下量。各组合弯矩由支
 #let trial = A.f.trial.at(1)
 试配 12Φ28（外包径 31.6 mm）时，跨中抗弯承载力 #v2(trial.Mu) kN·m 已大于 $M_*$，但按第 #section-link(<crack>) 节算得的裂缝宽度 #v4(trial.w) mm 超过 0.20 mm。故改配 8Φ32、2Φ25、2Φ22。N2 用 Φ25 留出端部箍肢净距，N3 用 Φ22 弯入翼板。
 
-两片焊接骨架每排共两根，最下排轴线距底 $a_1=#g.a1$。按 GB 1499.2—2024 表 3 取内径加两倍横肋高度为外包径 $D$，同片各排贴合。以 N2 为例，计算各排轴线距顶距离和面积。
+两片焊接骨架每排共两根，最下排轴线距底 $a_1=#g.a1$。按 #link(ribbed-steel)[GB 1499.2—2024 表 3] 取内径加两倍横肋高度为外包径 $D$，同片各排贴合。以 N2 为例，计算各排轴线距顶距离和面积。
 #pair(
   ($y_i$, $y_(i-1)-(D_(i-1)+D_i)/2$, $#v1(g.Y.first()) - (#v1(g.OD.first())+#v1(g.OD.at(1)))/2$, $#v2(g.Y.at(1)) " mm"$),
   ($A_i$, $(pi d_i^2)/2$, $(pi times #g.D.at(1)^2)/2$, $#v2(g.As.at(1)) " mm"^2$),
@@ -139,9 +144,13 @@ $u$ 自支座中心向跨中量，$y$ 自梁顶向下量。各组合弯矩由支
 ),sz:9.6pt,pad:4pt)
 六排纵筋的实配面积为 #v2(sa.As) mm²，大于抗弯所需的 #v2(A.f.req) mm²。
 
+梁顶通长架立筋 N7 取 #spec(7)，每片骨架一根，供 N8 箍钩包绕并与 N4～N6 上直段贴焊。起吊时 N7 承受吊点负弯矩产生的拉力，按第 #section-link(<negative>) 节复核。
+
+本梁按无扭矩、无计算受压筋设计。N8 用双肢 U 箍，两端 135° 弯钩包住 N7，单侧偏转 #g.yaw° 使钩尾错开，偏转侧逐道交替（S-02）。
+
 #pagebreak(weak:true)
 === 净距与保护层
-两片骨架轴线距腹板中心均为 $z=#v2(g.z)$，N8 弯曲半径 $R_v=#v2(g.R)$（S-02）。按 #jt(112,[第 9.3.3、9.3.11 条]) 验算最小净距及底部保护层。
+两片骨架轴线距腹板中心均为 $z=#v2(g.z)$，N8 弯曲半径 $R_v=#v2(g.R)$（S-02）。按 #jt(112,[第 9.3.3 条])和#jt(114,[第 9.3.11 条])验算最小净距及底部保护层。
 #pair(
   ($s_min$, $max(40,1.25d_1)$, $max(40,1.25 times #g.D.first())$, $40 " mm"$),
   ($s$, $2z-D_1$, $2 times #v2(g.z) - #v1(g.OD.first())$, $#v1(g.gap) " mm" > s_min$),
@@ -180,7 +189,7 @@ $u$ 自支座中心向跨中量，$y$ 自梁顶向下量。各组合弯矩由支
 支点配筋率较低，仍高于 #v4(A.f.minP)%，跨中和支点均满足最小配筋率要求。
 
 #pagebreak()
-= 腹筋设计 <web>
+= 腹筋与构造钢筋设计 <web>
 == 截面尺寸与剪力分配
 按 #jt(36,[JTG 3362 第 5.2.11～5.2.13 条])，取跨中有效高度 $h_(0,min)=#v3(sa.h0)$。简支 T 梁翼缘系数 $alpha_3=1.1$。
 #pair(
@@ -210,16 +219,17 @@ $u>=u_lim$ 时 $V_* (u)<=V_lim$，可按构造配箍。取混凝土和箍筋分�
 #steps($s_v$, $(0.2 times 10^(-6) alpha_3^2 (2+0.6p) sqrt(f_("cu,k")) A_("sv") f_("sv") b h_0^2)/V_c^2$,
   $(0.2 times 10^(-6) times 1.1^2 (2+0.6 times #f(end.P,5)) sqrt(#str(P.fcu)) times #v3(g.av) times #g.fv times #g.b times #v3(end.h0)^2)/#v4(sh.share)^2$,
   $#v2(sh.svmax) " mm"$)
+#set par(leading:6.5pt,spacing:7pt)
 === 箍筋布置与配箍率
 按 #jt(114,[第 9.3.12 条])，箍径 $8>=max(8,32/4)$。从支座向跨中加密 $#g.split>h$，加密段箍距最大 $#g.sv1<100$。其余跨内取 $#g.sv2<min(h/2,400)$，按最大箍距验算配箍率。
 #steps($rho_("sv")$, $A_("sv")/(b s_(v,max))$, $#v3(g.av)/(#g.b times #g.sv2)$, $#v3(100*sh.lower.last().rho)% > 0.14%$)
 最大实配箍距 #g.sv2 mm 小于按分担剪力算得的上限 #v2(sh.svmax) mm，最小配箍率也满足要求。
 
-首箍距梁端 31 mm，至跨中的间距依次为 $105+2 times 95+74+26 times 80+60 times 125$。半梁的间隔数记为 $n_i$，跨中共用一道。
+首箍距端 31，至跨中按 $105+2 times 95+74+26 times 80+60 times 125$ 布置，各段 $n_i$ 档，跨中共用一道。
 #steps($N$, $2(1+sum n_i)-1$, $2(1+1+2+1+26+60)-1$, $#g.ties.len() "道"$)
 
 == 弯起钢筋面积与位置
-N3～N6 成对弯起 45°，上、下折点为 $(U,y_t)$、$(B,y_i)$。梁轴交点及下弧水平切点横坐标为 $C$、$T$。以 N3 为例，先求弯曲半径与各控制点位置。
+N3～N6 成对弯起 45°。以 N3 为例，折点为 $(U,y_t)$、$(B,y_i)$，梁轴交点、下切点横坐标为 $C$、$T$。
 #pair(
   ($R$, $10.5d+6$, $10.5 times #bend.d+6$, $#bend.R " mm"$),
   ($B$, $U+y_i-y_t$, $#bend.U+#v2(bend.y) - #bend.yt$, $#v2(bend.B) " mm"$),
@@ -241,13 +251,21 @@ N3～N6 成对弯起 45°，上、下折点为 $(U,y_t)$、$(B,y_i)$。梁轴交
    let w=sh.shares.at(i)
    (v.id,v.U,v1(v.yt),v2(v.C),v2(v.B),v2(v.T),v2(w.Vs),v2(w.req),v2(w.have))
  }),
-),sz:9.4pt,pad:4pt)
-每端弯起四排，每排两根。N3、N4 的实配面积均大于所需面积。自 N5 起，计算剪力已低于分割线，N5、N6 按构造弯起，无需另设斜筋。
+),sz:9.4pt,pad:3pt)
+N3、N4 实配面积均满足要求。自 N5 起剪力低于分割线，N5、N6 按构造弯起，无需另设斜筋。
+
+== 腹板与翼板构造钢筋 <detailing>
+按 #jt(112,[第 9.3.7 条])，每侧通长腰筋 N9 取 #g.waist.len()Φ#(bar(9).d)，间距 #det.deck.sideMax。两侧共 #v2(g.sideArea) mm²，在 $(0.001～0.002)b h$ 范围内。支点向跨内 #g.endshort mm 为剪力较大区段，每侧加设 N10 #g.extra.len()Φ#(bar(10).d)，与 N9 错开 #det.deck.denseMax。腰筋绑在箍肢外侧以避让弯起筋，侧面保护层厚 #f(g.waistCover,0) mm。
+
+按 #jt(112,[第 9.3.4、9.3.6 条])及#jt(109,[第 9.2.2、9.2.4 条])，翼板上层横筋 N11 取 #spec(11)，其下纵向分布筋 N12 取 #spec(12)，最大间距分别为 #det.cross、#det.spacing。每米 N12 至少 #v2(det.wingArea) mm²，大于翼根面积的 0.1%（#g.root mm²）。每侧超出有效翼宽 #f(det.width,0)，区内 #det.n 根 N12 共 #v2(det.avail) mm²，大于该区面积的 0.4%（#v2(det.need) mm²）。
+
+每个支点设 1 根 Φ#(bar(13).d) 横筋 N13，与 N3 等径，长 #(bar(13).length)，与两侧 N3 横直段贴焊，焊位见 S-02。
 
 #pagebreak()
+#set par(leading:7pt,spacing:7.5pt)
 = 沿梁正截面与斜截面抗弯复核 <bending>
 == 抵抗弯矩图
-按第 #section-link(<resistance>) 节计算 $k$ 排水平筋的抗力。弯矩向跨中递增，各段验算下一排下切点靠支座侧或跨中。以 N4 下切点为例，计入三排水平筋，求抵抗弯矩与包络线的交点及段末弯矩。
+按第 #section-link(<resistance>) 节求 $k$ 排水平筋的抗力。以 N4 下切点支座侧为例，计入三排水平筋。
 #let t4 = A.f.tests.at(1)
 #let b4 = g.bends.at(1)
 #let governing = A.f.tests.sorted(key:v=>v.reserve).first()
@@ -279,43 +297,50 @@ N3～N6 成对弯起 45°，上、下折点为 $(U,y_t)$、$(B,y_i)$。梁轴交
 ),pad:3.7pt)
 “—”表示抗力大于跨中弯矩，无交点。按 #jt(105,[表 9.1.4])，锚固投影自充分利用点量至自由端，无交点时自跨中量。各排弯起位置均满足要求，锚固投影均大于 $33d$。
 
-起吊时梁端上缘受拉，尾长按 $20d$ 控制。N3 在支座横向弯入翼板贴焊 N13，尾长 $480>20 times 22$。N4～N6 贴焊 N7，尾长 $680>20 times 32$，自由端横坐标 $U-R tan 22.5 degree-680$。
+起吊时梁端上缘受拉，尾长按 $20d$ 控制。支点距梁端 #g.a，N3 在支点转 90° 伸入同侧翼板，横直段 $#bend.tail>20 times #bend.d$，与 N13 双面贴焊，每面 #(5*bend.d)。N4～N6 上直段 $#b4.tail>20 times #b4.d$，贴焊 N7。
 
-N1、N2 共 4 根通过支点，满足至少 2 根且不少于总数 1/5 的要求。两列主筋均在支点外直角上弯至 N7，受拉区无截断。两排锚固投影均大于 $u_2=#v2(end.full)>28 times 32$。按 #jt(106,[表 9.1.5])，端弯内径分别为 187.2、130，均不小于 $5d$，竖直段 1235.1 大于 $10d$。
+N1、N2 共 4 根通过支点，不少于 2 根及总数的 1/5，锚固投影均大于 $u_2=#v2(end.full)>28 times 32$。支点外用 90° 弯钩锚固。按 #jt(106,[表 9.1.5])，内径 187.2、130 均不小于 $5d$，竖直段 #v1(g.yc - g.endtop) 大于 $10d$。同片两竖肢相互侧焊，端头抵 N7 下缘绑扎定位，不计绑丝传力。
 
-每片骨架 6 层，最大直径 32，采用双面侧焊。按相邻较大直径取弯折处直段每面焊长 $5d$、纵向短缝每面 $2.5d$，短缝中心距 875。本梁按无扭矩、无计算受压筋设计，N8 采用双肢 U 箍，两端以 135° 弯钩包住 N7（S-02）。
+梁端钢筋拉力按钢筋与混凝土的黏结和弯弧内侧的局部承压传递，锚固验算不计焊缝的附加抗力。每片骨架 6 层，最大直径 32。按 #jt(114,[第 9.3.11 条])，弯折处直段每面焊长 $5d$，纵向短缝每面 $2.5d$，中心距 #g.seams.pitch，$d$ 取相邻较大直径。
 
-纵筋与箍筋符合第 9.1.4、9.3.8～9.3.12 条，满足 #jt(40,[第 5.2.14 条]) 的斜截面抗弯免算条件。
+#let inclined = A.j.intervals.sorted(key:v=>v.gap).first()
+按 #jt(40,[第 5.2.14 条])，纵筋与箍筋符合第 9.1.4、9.3.8～9.3.12 条时可免算斜截面抗弯。另按锚固投影分段复核，不计箍筋和 N3 横锚段。首次计入 N3 时，从 P 点（S-02）量得可用斜直长 #box[$#v2(A.j.straight3)>#(P.la*bend.d)$]。剪压端在 #v2(inclined.t) mm 的支座侧时控制，抗弯余量下限为 #v2(A.j.margin) kN·m。
 
 #pagebreak()
 = 斜截面抗剪复核 <shear>
 == 斜截面水平投影
-按 #jt(34,[JTG 3362 第 5.2.8～5.2.10 条])，起点 $s$ 取距支座 $h/2$ 处、变箍处及各排的 $B$、$T$ 点。剪压端 $t$ 处取同一位置的弯矩和剪力包络值，按分段配筋更新 $h_0 (t)$。以 $s=750$ 为例，以起点有效高度试算，按水平投影回代至剪压端坐标稳定。
-#let ex = sh.checks.at(2)
+按 #jt(34,[JTG 3362 第 5.2.8～5.2.10 条])，起点 $s$ 取距支座 $h/2$ 处、变箍处及各排的 $B$、$T$ 点。剪压端 $t$ 处取同一位置的弯矩和剪力包络值，按分段配筋更新 $h_0 (t)$。以 $s=750$ 为例，先取起点有效高度试算，再按水平投影回代至剪压端坐标稳定。
+#let ex = sh.checks.find(v=>v.name=="h/2")
 #pair(
   ($t_0$, $s+h_0 (s)$, $#ex.s+#v3(end.h0)$, $#v2(ex.trace.first().t) " mm"$),
   ($t$, $s+c(t)$, $#ex.s+#v3(ex.C)$, $#v2(ex.t) " mm"$),
 )
-第一次回代得 $t_1=#v2(ex.trace.at(1).t)$。收敛时剪压端计入 4 排水平筋。剪跨比 $m$ 及水平投影 $c$ 为
+首次回代得 $t_1=#v2(ex.trace.at(1).t)$。收敛时剪压端计入 4 排水平筋。求投影 $c$ 时，剪跨比 $m$ 上限取 3。
 #pair(
   ($m$, $(10^3 M_* (t))/(V_* (t) h_0 (t))$, $(10^3 times #v3(ex.M))/(#v3(ex.V) times #v3(ex.h0))$, $#v3(ex.m) > 3$),
   ($c$, $0.6 min(m,3) h_0 (t)$, $0.6 times min(#v3(ex.m),3) times #v3(ex.h0)$, $#v2(ex.C) " mm"$),
 )
-该处剪跨比超过 3，计算水平投影时取 3。其余各处同样按收敛后的剪压端位置验算。
-
 == 抗剪承载力
-#let critical = sh.checks.sorted(key:v=>v.margin).first()
-纵筋配筋百分率 $p$ 取起点靠支座侧的值，上限 2.5。按最大箍距 125 取 $rho_("sv")=#f(sh.lower.last().rho,8)$。不计弯起钢筋的有利作用，按 #jt(35,[式 5.2.9-2]) 计算混凝土和箍筋的抗剪承载力。以 $s=#critical.s$ 的变箍处为例。
+#let critical = sh.checks.at(sh.uniformIndex)
+#let local = sh.checks.at(sh.localIndex)
+#let dense = sh.checks.filter(v=>v.svLocal < g.sv2)
+纵筋配筋百分率 $p$ 取起点靠支座侧的值，上限 2.5。表中统一按最大箍距 #g.sv2 取 $rho_("sv")=#f(sh.lower.last().rho,8)$。不计弯起筋，按 #jt(35,[式 5.2.9-2]) 计算混凝土和箍筋的抗剪承载力。以 $s=#critical.s$ 的变箍处为例。
 #steps($V_("cs")$, $0.45 times 10^(-3) alpha_3 b h_0 (t) sqrt((2+0.6p) sqrt(f_("cu,k")) rho_("sv") f_("sv"))$,
   $0.45 times 10^(-3) times 1.1 times #g.b times #v3(critical.h0) sqrt((2+0.6 times #f(critical.P,5)) sqrt(#str(P.fcu)) times #f(sh.lower.last().rho,8) times #g.fv)$,
   $#v2(critical.vcs) " kN" > #v2(critical.V) " kN"$)
 #tab((.8fr,.93fr,.89fr,.93fr,.92fr,.93fr,.68fr,.68fr,.86fr,.86fr),(
  ([位置],[$s$],[$c$],[$t$],[$h_0 (t)$],[$M_* (t)$],[$m$],[$p$],[$V_* (t)$],[$V_("cs")$]),
  ..sh.checks.map(v=>(if v.name.starts-with("变箍") {"变箍"} else {v.name},v2(v.s),v2(v.C),v2(v.t),v2(v.h0),v2(v.M),v3(v.m),v3(v.P),v2(v.V),v2(v.vcs))),
-),sz:9.2pt,pad:4.7pt)
-不计弯起钢筋的抗剪作用，#sh.checks.len() 处斜截面抗剪均满足要求。起点在 $s=#critical.s$ mm 变箍处的斜截面控制，其剪压端位于 $t=#v2(critical.t)$ mm，最小余量为 #v2(critical.margin) kN。
+),sz:9.2pt,pad:3.4pt)
+统一按 #g.sv2 mm 箍距时，$s=#critical.s$ mm 变箍处控制，剪压端 $t=#v2(critical.t)$ mm。改取各投影段 $[s,t]$ 内最大实配箍距，$s=#dense.first().s$、#dense.last().s mm 两处取 #dense.first().svLocal mm，$V_("cs")$ 均增至 #v2(dense.first().vcsLocal) kN，其余仍取 #g.sv2 mm，改由 $s=#f(local.s,0)$ mm 处控制。两种取法的最小抗剪余量分别为
+#pair(
+  ($Delta V_125$, $V_("cs") - V_* (t)$, $#v2(critical.vcs) - #v2(critical.V)$, $#v2(critical.margin) " kN"$),
+  ($Delta V_"loc"$, $V_("cs") - V_* (t)$, $#v2(local.vcsLocal) - #v2(local.V)$, $#v2(local.marginLocal) " kN"$),
+)
+以上 #sh.checks.len() 处斜截面在两种取法下均满足抗剪要求。
 
 #pagebreak()
+#set par(leading:7.6pt,spacing:8pt)
 = 施工阶段应力验算 <construction>
 == 起吊内力
 主梁脱模并达到设计强度及弹性模量后，在两支座中心兜底起吊，每端悬出 $a=#v2(g.a/1000)$ m。按 #jm(26,[JTG D60 第 4.1.10 条及表 4.2.1]) 取 $gamma_c=#g.gs$ kN/m³，$mu=#v2(g.dyn)$。本节长度用 m。
@@ -361,11 +386,11 @@ N1、N2 共 4 根通过支点，满足至少 2 根且不少于总数 1/5 的要�
 ),sz:9.45pt,pad:4.35pt)
 #let neg=lift.neg
 
-=== 吊点负弯矩区
-从梁底向上量，取 $w=b$，受拉筋 N7 为 2Φ28，$h_0=#neg.h0$。同理可得
+=== 吊点负弯矩区 <negative>
+从梁底向上量，取 $w=b$，受拉筋 N7 为 #spec(7)，$h_0=#neg.h0$。同理可得
 #let nAs = neg.n*neg.As
 #pair(
-  ($n A_s$, $n (pi d_7^2)/2$, $#f(neg.n,6) times (pi times 28^2)/2$, $#v3(nAs) " mm"^2$),
+  ($n A_s$, $n (pi d_7^2)/2$, $#f(neg.n,6) times (pi times #(bar(7).d)^2)/2$, $#v3(nAs) " mm"^2$),
   ($x_0$, $(sqrt((n A_s)^2+2 b n A_s h_0)-n A_s)/b$,
     $(sqrt(#v3(nAs)^2+2 times #g.b times #v3(nAs) times #neg.h0) - #v3(nAs))/#g.b$, $#v2(neg.x) " mm"$),
 )
@@ -464,16 +489,17 @@ N1、N2 共 4 根通过支点，满足至少 2 根且不少于总数 1/5 的要�
 两支点预拱度为零，两侧四分点均向上预拱 #v1(r.quarter) mm，关于跨中对称放样。
 
 #pagebreak()
+#set par(leading:6.6pt,spacing:7pt)
 = 单片主梁材料用量 <quantity>
 == 钢筋展开长度
-按 S-01、S-02 沿钢筋轴线计长，根数及直筋长度见 S-01 明细表。N1、N2 两端各弯 90°，圆心在支座中心线外 $e=1.5$，半径分别为 109.6、77.5。圆心和上端距顶 $y_c=#g.yc$、$y_e=#g.endtop$。N8 弯钩包住 N7，N7 轴线距顶 $y_7=#g.top$，钩尾直段 $l_h=#g.hook$。以 N1、N8 为例，
+按 S-01、S-02 沿轴线计长。N1、N2 端弯 90°，半径 #v1(g.r1)、#v1(g.r2)。圆心在支点外 $e=#v1(-g.xc)$，距顶 $y_c=#g.yc$，端头距顶 $y_e=#g.endtop$。N7 距顶 $y_7=#g.top$，N8 钩尾直长 $l_h=#g.hook$。以 N1、N8 为例。
 #pair(
   ($l_1$, $L+2e+pi R_1+2(y_c-y_e)$,
     $#g.L+2 times #v1(-g.xc)+#v1(g.r1) pi+2 times #v1(g.yc - g.endtop)$, $#v1(steel.rows.first().length) " mm"$),
   ($l_8$, $2(y_1-y_7)+2z+2.5 pi R_v+2 l_h$,
     $2 times #v1(g.Y.first() - g.top)+#v1(2*g.z)+2.5 pi times #v2(g.R)+2 times #g.hook$, $#v1(steel.rows.at(7).length) " mm"$),
 )
-N3～N6 下、上弧切线长分别为 $a=R tan 22.5 degree$、$a_t=R tan(theta/2)$，$theta$ 为上弧转角，$l_t$ 为尾直段长。N3 取 $(theta,l_t)=(pi/2,480)$，其余取 $(pi/4,680)$。以 N3 为例，
+N3～N6 下、上弧切线长为 $a=R tan 22.5 degree$、$a_t=R tan(theta/2)$。上弧转角 $theta$ 和尾长 $l_t$ 分别取 $(pi/2,#bend.tail)$（N3）、$(pi/4,#b4.tail)$（N4～N6）。以 N3 为例。
 #steps($l_i$, $L-2T+2[sqrt(2)(y_i-y_t)-a-a_t+R(pi/4+theta)+l_t]$,
   $#g.L - 2 times #v4(bend.T)+2[sqrt(2) times #v2(bend.y - bend.yt) - #v4(bend.cut) - #bend.topCut+#bend.R times (3 pi)/4+#bend.tail]$,
   $#v2(bend.length) " mm"$)
@@ -489,23 +515,25 @@ N3～N6 下、上弧切线长分别为 $a=R tan 22.5 degree$、$a_t=R tan(theta/
  ([规格],..steel.sizes.map(t=>(if t.mat=="HPB300" {"φ"} else {"Φ"})+str(t.d))),
  ([$L_d$ / m],..steel.sizes.map(t=>v3(t.lm))),
  ([$m_d$ / kg],..steel.sizes.map(t=>v2(t.kg))),
-),sz:9.4pt,pad:4.8pt)
+),sz:9.4pt,pad:4pt)
 每片梁用 HRB400 钢筋 #v2(steel.by.HRB400) kg、HPB300 箍筋 #v2(steel.by.HPB300) kg，按未舍入值合计 #v2(steel.total) kg。#P.grade 混凝土按毛体积计，共 #f(P.vol,5) m³。
 
 #heading(numbering:none)[设计总结] <summary>
 跨中配筋由裂缝宽度控制，采用 8Φ32、2Φ25、2Φ22。全梁设 #g.ties.len() 道双肢 φ8 箍筋。
 
-各段正截面抗弯和斜截面抗剪均满足要求。#governing.name 下切点支座侧抗弯余量最小，为 #box[#v2(governing.reserve) kN·m]。距支座中心 #critical.s mm 的变箍处抗剪余量最小，为 #v2(critical.margin) kN。斜截面抗弯满足免算条件。
+各段正截面抗弯满足要求。#governing.name 下切点支座侧抗弯余量最小，为 #box[#v2(governing.reserve) kN·m]。斜截面抗弯分段复核通过。统一按 #g.sv2 mm 箍距，最小抗剪余量为 #v2(critical.margin) kN（距支座 #critical.s mm）。按各投影段最大实配箍距，最小余量为 #v2(local.marginLocal) kN（距支座 #f(local.s,0) mm）。
 
 起吊正应力和主拉应力均满足要求。最大裂缝宽度 #v4(wa.w) mm、可变作用长期挠度 #v2(r.wq) mm 均小于相应限值。跨中向上预拱 #v1(r.adopt) mm。
 
 #heading(numbering:none)[参考文献] <refs>
 #block[
-#set text(size:10.8pt)
-#set enum(spacing:5pt)
+#set text(size:10.2pt)
+#set enum(spacing:7pt)
 + #link(code1)[公路钢筋混凝土及预应力混凝土桥涵设计规范（JTG 3362—2018）.]
 + #link(code2)[公路桥涵设计通用规范（JTG D60—2015）.]
++ #link(code3)[公路工程技术标准（JTG B01—2014）.]
 + #link(code4)[公路工程混凝土结构耐久性设计规范（JTG/T 3310—2019）.]
-+ 钢筋混凝土用钢　第 2 部分　热轧带肋钢筋（GB 1499.2—2024）.
++ #link(plain-steel)[钢筋混凝土用钢　第 1 部分　热轧光圆钢筋（GB 1499.1—2024）.]
++ #link(ribbed-steel)[钢筋混凝土用钢　第 2 部分　热轧带肋钢筋（GB 1499.2—2024）.]
 + 叶见曙. 结构设计原理. 北京，人民交通出版社，2021.
 ]
